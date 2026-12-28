@@ -1,0 +1,5 @@
+class_id,class_name,pixels,percent
+1,road,0,0.0
+2,waterbody,8809,5.46
+3,forest,47393,29.4
+0,unclassified,104993,65.13

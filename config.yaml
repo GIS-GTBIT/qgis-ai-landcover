@@ -1,0 +1,177 @@
+# =====================================================================
+#  AI Land-Cover Classification - SETTINGS FILE
+#  You can safely edit the values in this file with Notepad.
+#  Lines starting with "#" are comments (notes) and are ignored.
+# =====================================================================
+
+# Where the Python environment with the AI libraries lives.
+# (The QGIS Toolbox script reads this to know which Python to run.)
+python_exe: "D:/qgis-ai-landcover/venv/Scripts/python.exe"
+
+# Where downloaded AI model files (weights) are stored.
+model_cache_dir: "D:/qgis-ai-landcover/models"
+
+# QGIS folder, used by ask.py for "open in qgis". Found automatically in
+# C:\Program Files\QGIS*; set it only if QGIS is installed somewhere else.
+# qgis_bin: "C:/Program Files/QGIS 3.44.15/bin"
+
+# Classes used when you don't give a --prompt
+default_prompt: "road, waterbody, forest"
+
+# ---------------------------------------------------------------------
+# AI method (LangSAM = GroundingDINO finds boxes from text,
+#                      Segment Anything draws the exact outline)
+# ---------------------------------------------------------------------
+ai:
+  # Segment Anything model size. Smaller = faster + smaller download.
+  #   sam2-hiera-tiny (~150 MB), sam2-hiera-small, sam2-hiera-base-plus, sam2-hiera-large (~900 MB)
+  sam_model: "sam2-hiera-tiny"
+  # Used for any class that does not list its own thresholds below.
+  # LOWER threshold  = finds MORE things (but more mistakes)
+  # HIGHER threshold = finds FEWER things (but more sure)
+  default_box_threshold: 0.24
+  default_text_threshold: 0.24
+  # For broad words ("water", "trees") the AI often draws one box around the WHOLE tile,
+  # meaning only "this is somewhere in here". Boxes covering more than this share of a
+  # tile are ignored (0.8 = 80%). Set to 1.0 to keep them.
+  max_box_fraction: 0.8
+
+# ---------------------------------------------------------------------
+# Big images are cut into tiles so the computer doesn't run out of memory
+# ---------------------------------------------------------------------
+tiling:
+  tile_size: 640      # pixels (width and height of one tile). Smaller = AI sees small
+                      # things better, but slower. Use 1024 for a quick rough result.
+  overlap: 128        # pixels shared between neighbouring tiles
+
+# ---------------------------------------------------------------------
+# Clean-up after classification
+# ---------------------------------------------------------------------
+cleanup:
+  morph_kernel: 3          # size (pixels) of the smoothing brush; 0 = no smoothing
+  default_min_area_px: 40  # blobs smaller than this many pixels are removed
+
+# ---------------------------------------------------------------------
+# CLASSES
+#   The class list is NOT fixed - it comes from your --prompt.
+#   Settings here are optional extras for each class name.
+#   A class in your prompt that is not listed here still works:
+#   it gets an automatic colour and the default thresholds.
+#
+#   color          : colour used in the map / preview (hex code)
+#   ai_prompt      : the exact words sent to the AI (can be more
+#                    descriptive than the class name). Either one text, e.g.
+#                    "road . highway" (one search), or a list, e.g.
+#                    ["water", "swimming pool"] (one search per phrase, merged;
+#                    slower but finds more).
+#   box_threshold  : AI sensitivity for finding boxes (0-1)
+#   text_threshold : AI sensitivity for matching the words (0-1)
+#   min_area_px    : remove pieces smaller than this (in pixels)
+#   morph_kernel   : smoothing brush for this class (0 = none), overrides cleanup
+#   min_area_m2    : remove pieces smaller than this (in square metres)
+#                    - only used when the image is georeferenced or you
+#                    give --pixel-size. Overrides min_area_px.
+#   color_check    : (AI only, optional) water / vegetation / road / building /
+#                    soil: an AI outline is kept only if enough of its pixels
+#                    also pass that colour rule (color_check_min, 0-1).
+#   add_color_rule : (AI only, optional) true = also add the pixels that the
+#                    colour rule finds (hybrid AI + colour).
+# ---------------------------------------------------------------------
+classes:
+  road:
+    color: "#7f7f7f"          # grey
+    ai_prompt: "road . highway"
+    box_threshold: 0.18
+    text_threshold: 0.15
+    min_area_px: 150
+  waterbody:
+    color: "#1f6fe5"          # blue
+    ai_prompt: ["water", "swimming pool"]   # a list = each phrase searched separately
+    # Double-check AI outlines with the water colour rule (see "classic:" below):
+    # an outline is kept only if >= 25% of its pixels look like water.
+    # This stops blue-grey roofs being called water. Remove the line to switch off.
+    color_check: water
+    color_check_min: 0.25
+    # Pools are too small for the AI to see in a ~0.5 m image, so ALSO add the
+    # pixels found by the water colour rule (hybrid). false = AI only.
+    add_color_rule: true
+    box_threshold: 0.17
+    text_threshold: 0.15
+    # Swimming pools are small (15-100 pixels in the sample image).
+    # To EXCLUDE pools, raise this, e.g. 400 (or min_area_m2: 100 when the
+    # pixel size is known). To keep them, leave it small.
+    min_area_px: 15
+    morph_kernel: 0     # no smoothing for water (it would erase small pools)
+  forest:
+    color: "#0b5d1e"          # dark green
+    ai_prompt: "trees"
+    box_threshold: 0.17
+    text_threshold: 0.15
+    min_area_px: 200
+  building:
+    color: "#d9534f"          # red
+    ai_prompt: "building roof"
+    box_threshold: 0.25
+    text_threshold: 0.25
+    min_area_px: 60
+  grass:
+    color: "#9be15d"          # light green
+    ai_prompt: "grass lawn"
+    min_area_px: 150
+  bare soil:
+    color: "#c8a165"          # sandy brown
+    ai_prompt: "bare soil"
+    min_area_px: 150
+
+# ---------------------------------------------------------------------
+# CLASSIC method (no AI - simple colour rules; fast, works without GPU)
+# Only understands these kinds of classes (matched by words in the name):
+#   forest / tree / vegetation / canopy, grass / lawn / field,
+#   water / waterbody / river / lake / pool, road / street / highway,
+#   building / roof / house, bare soil / soil / sand
+# ---------------------------------------------------------------------
+classic:
+  # Remove blue haze before measuring colours (true / false)
+  haze_correction: true
+  # Size (pixels) of the window used to measure "roughness" (texture)
+  texture_window: 9
+
+  # --- Vegetation ---
+  # Excess Green index (ExG = 2G - R - B, on colour proportions).
+  # Pixels above this are "green vegetation".
+  exg_threshold: 0.04
+  # Trees in shadow/haze are not very green, but they are ROUGH and darkish:
+  forest_min_texture: 0.10       # roughness above this ...
+  forest_max_brightness: 0.30    # ... and brightness (0-1) below this = trees
+  grass_max_texture: 0.05        # grass/lawns are smooth (only if you ask for both forest AND grass)
+
+  # --- Water ---
+  # (a) clear blue/cyan water (pools, clean lakes)
+  water_blue_margin: 0.03        # blue must beat red and green by this much
+  water_min_saturation: 0.35     # how "colourful" it must be
+  water_min_brightness: 0.35
+  water_min_hue: 170             # colour angle: 180 = cyan, 240 = deep blue
+  water_max_hue: 212             # shadows in hazy images are ~215-235, so stop below
+  # (b) dark, very smooth water (deep lakes, rivers).
+  #     OFF by default, because building/tree SHADOWS look exactly like this.
+  #     Turn on (true) for images with dark lakes/rivers and few shadows.
+  detect_dark_water: false
+  # (c) deep navy water (sea, harbours): dark but STRONGLY blue. Always on.
+  deep_water_blue_margin: 0.25
+  deep_water_min_saturation: 0.60
+  deep_water_max_texture: 0.03   # water is smooth; shadows between houses are rough
+  deep_water_min_brightness: 0.17  # building shadows are even darker than the sea
+  dark_water_blue_margin: 0.12
+  water_max_brightness: 0.35
+  dark_water_max_texture: 0.03
+
+  # --- Roads ---
+  road_max_saturation: 0.18      # grey = low saturation
+  road_max_texture: 0.07
+  road_min_brightness: 0.18
+  road_max_brightness: 0.75
+  road_min_elongation: 3.0       # a road piece must be at least 3x longer than wide
+  road_max_width_px: 60          # pieces wider than this on average are not roads
+
+  # --- Buildings (red / orange / terracotta roofs only) ---
+  roof_min_saturation: 0.35

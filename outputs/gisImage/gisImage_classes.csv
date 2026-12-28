@@ -1,0 +1,5 @@
+class_id,class_name,color
+1,road,#7f7f7f
+2,building,#d9534f
+3,forest,#0b5d1e
+4,grass,#9be15d

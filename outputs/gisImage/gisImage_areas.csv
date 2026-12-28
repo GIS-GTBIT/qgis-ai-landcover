@@ -1,0 +1,6 @@
+class_id,class_name,pixels,percent
+1,road,75194,8.11
+2,building,208936,22.52
+3,forest,20931,2.26
+4,grass,24468,2.64
+0,unclassified,598110,64.48
