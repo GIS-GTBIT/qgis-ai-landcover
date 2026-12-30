@@ -4,12 +4,12 @@
 #  Lines starting with "#" are comments (notes) and are ignored.
 # =====================================================================
 
-# Where the Python environment with the AI libraries lives.
-# (The QGIS Toolbox script reads this to know which Python to run.)
-python_exe: "D:/qgis-ai-landcover/venv/Scripts/python.exe"
-
-# Where downloaded AI model files (weights) are stored.
-model_cache_dir: "D:/qgis-ai-landcover/models"
+# Where the AI Python and the AI model files are. Normally leave both EMPTY ("").
+# Empty means: use the "venv" and "models" folders inside the folder written in
+# local_path.txt, or inside this project folder if there is no local_path.txt.
+# Fill one in only if yours is somewhere else, e.g. "E:/ai/venv/Scripts/python.exe"
+python_exe: ""
+model_cache_dir: ""
 
 # QGIS folder, used by ask.py for "open in qgis". Found automatically in
 # C:\Program Files\QGIS*; set it only if QGIS is installed somewhere else.

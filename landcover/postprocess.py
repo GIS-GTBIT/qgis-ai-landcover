@@ -6,7 +6,9 @@ import geopandas as gpd
 import numpy as np
 import rasterio
 from rasterio.features import shapes
+from shapely import make_valid
 from shapely.geometry import shape
+from shapely.ops import unary_union
 
 from .imageio import GeoInfo
 from .settings import ClassInfo
@@ -19,10 +21,10 @@ def min_pixels(cls: ClassInfo, geo: GeoInfo) -> int:
     return max(0, cls.min_area_px)
 
 
-def remove_small(mask: np.ndarray, min_px: int) -> np.ndarray:
+def remove_small(mask: np.ndarray, min_px: int, connectivity: int = 8) -> np.ndarray:
     if min_px <= 1 or not mask.any():
         return mask
-    n, labels, stats, _ = cv2.connectedComponentsWithStats(mask.astype(np.uint8), connectivity=8)
+    n, labels, stats, _ = cv2.connectedComponentsWithStats(mask.astype(np.uint8), connectivity=connectivity)
     keep = stats[:, cv2.CC_STAT_AREA] >= min_px
     keep[0] = False
     return keep[labels]
@@ -57,6 +59,17 @@ def merge(scores: dict[int, np.ndarray], classes: list[ClassInfo]) -> np.ndarray
     return label
 
 
+def drop_small_pieces(label: np.ndarray, classes: list[ClassInfo], geo: GeoInfo) -> np.ndarray:
+    """Merging can cut a class into new tiny pieces, so check every class once more: pieces smaller
+    than the class minimum become 0 (unclassified). Pixels that touch only at a corner count as
+    separate pieces (4-connectivity), the same as in vectorise()."""
+    out = label.copy()
+    for cls in classes:
+        mask = label == cls.id
+        out[mask & ~remove_small(mask, min_pixels(cls, geo), connectivity=4)] = 0
+    return out
+
+
 def write_raster(label: np.ndarray, geo: GeoInfo, classes: list[ClassInfo], path: str) -> None:
     profile = dict(driver="GTiff", height=label.shape[0], width=label.shape[1], count=1,
                    dtype="uint8", transform=geo.transform, nodata=None, compress="deflate")
@@ -69,13 +82,24 @@ def write_raster(label: np.ndarray, geo: GeoInfo, classes: list[ClassInfo], path
         dst.set_band_description(1, "land cover class")
 
 
+def repair(geom):
+    """Safety step: fix a shape that is not valid (e.g. it crosses itself). Keeps only areas."""
+    if geom.is_valid:
+        return geom
+    fixed = make_valid(geom)
+    parts = [g for g in getattr(fixed, "geoms", [fixed]) if g.geom_type in ("Polygon", "MultiPolygon")]
+    return unary_union(parts)
+
+
 def vectorise(label: np.ndarray, geo: GeoInfo, classes: list[ClassInfo], path: str) -> gpd.GeoDataFrame:
     names = {c.id: c.name for c in classes}
     colours = {c.id: c.color for c in classes}
     recs = []
-    for geom, val in shapes(label, mask=label > 0, transform=geo.transform, connectivity=8):
+    # connectivity=4: pieces that touch only at a corner become separate polygons
+    # (joined into one, they would make an invalid shape)
+    for geom, val in shapes(label, mask=label > 0, transform=geo.transform, connectivity=4):
         recs.append({"class_id": int(val), "class_name": names.get(int(val), "?"),
-                     "color": colours.get(int(val), "#000000"), "geometry": shape(geom)})
+                     "color": colours.get(int(val), "#000000"), "geometry": repair(shape(geom))})
     gdf = gpd.GeoDataFrame(recs, geometry="geometry", crs=geo.crs) if recs else \
         gpd.GeoDataFrame({"class_id": [], "class_name": [], "color": []}, geometry=[], crs=geo.crs)
 

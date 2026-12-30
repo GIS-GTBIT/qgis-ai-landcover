@@ -1,0 +1,45 @@
+# Changelog
+
+Newest first. Each entry says what changed, why, which files, and what is next.
+
+## 2026-12-31 - Phase 1: basic fixes
+
+### 1. Notes files
+- **What:** added rules for Claude, a status page and this changelog.
+- **Why:** so a new Claude chat (or person) can understand the project by reading a few files.
+- **Files:** `CLAUDE.md`, `docs/STATUS.md`, `CHANGELOG.md`
+
+### 2. Cleaner repo
+- **What:** Git now ignores temporary files, the AI install, zips and new results. The project zip, all
+  `__pycache__` files and `outputs/self_check` are no longer tracked. The other example results stay.
+- **Why:** they made the repo big and messy. All code in the zip was identical to the code in the repo.
+- **Files:** `.gitignore`, `.gitattributes` (keeps Windows line endings in `.bat` files)
+
+### 3. Installation fixed
+- **What:** `huggingface-hub` 2.4.0 -> 0.36.2. Fixed personal paths removed; an optional `local_path.txt` says
+  where the AI install is. The QGIS tools ask for the project folder once and remember it.
+  `setup_env.bat` refuses to replace an existing install.
+- **Why:** the old library list could not be installed, and the paths only worked on one computer.
+- **Files:** `requirements.txt`, `config.yaml`, `_paths.bat` (new), `classify.bat`, `ask.bat`, `self_check.bat`,
+  `setup_env.bat`, `classify.py`, `landcover/settings.py`, `qgis/landcover_processing.py`, `qgis/landcover_ask.py`
+
+### 4. Tiny and broken shapes fixed
+- **What:** after merging the classes, pieces smaller than the class minimum are removed again. Pieces that touch
+  only at a corner become separate polygons. Any shape that is still broken is repaired. The map, polygons,
+  area table and preview all use the same cleaned result.
+- **Why:** merging created 1-pixel leftovers, and corner-touching pieces made invalid polygons.
+- **Result on the saved examples:** 0 invalid shapes everywhere; `gisImage` went from 274 polygons to 36.
+- **Files:** `landcover/postprocess.py`, `classify.py`, `tests/test_postprocess.py` (new)
+
+### 5. AI is the main method
+- **What:** AI is the default everywhere. The QGIS tool has no Method choice any more. `--method classic` and the
+  word "fast" still work as a quick test mode, and print a note that it is less accurate for roads.
+- **Why:** AI is clearly better for roads. The colour rules stay because the AI uses them to check and find water.
+- **Files:** `classify.py`, `ask.py`, `landcover/nl.py`, `qgis/landcover_processing.py`, `qgis/landcover_ask.py`
+
+### 6. Guides updated
+- **What:** install steps for a new computer, correct tile size (640), no personal paths, new test steps.
+- **Why:** the guides must match the changes above.
+- **Files:** `README.md`, `TESTING.md`, `self_check.bat`, `tests/test_nl.py` (only a comment)
+
+**Next:** check both tools in the QGIS window (`TESTING.md`, Part E), then choose Phase 2.
