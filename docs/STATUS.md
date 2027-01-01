@@ -1,6 +1,6 @@
 # Project status
 
-Last update: 2026-12-31
+Last update: 2027-01-02
 
 **Goal now:** land-cover mapping. Colour in what is on the ground (road, water, forest, building...)
 in a satellite or drone image, and measure it, inside QGIS.
@@ -20,6 +20,8 @@ in a satellite or drone image, and measure it, inside QGIS.
 
 ## In progress
 
+- "Type known points" tool (gives a photo its place on the map), branch `georeference`. Only the sample photo
+  and its points are added so far. The tool itself is not built yet.
 - The Phase 1 changes are not committed yet. The owner commits them by hand, on branch `rishank`.
 - Still to check by hand: both tools inside the real QGIS window (`TESTING.md`, Part E).
   They were only tested with QGIS's own Python, without the window.

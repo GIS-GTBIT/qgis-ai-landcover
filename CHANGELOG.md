@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, which files, and what is next.
 
+## 2027-01-02 - Campus sample photo and its known points
+
+- **What:** added a photo of Berkeley, California without a location, six points with known lat/lon, and a note
+  that says where the photo comes from. No code changed.
+- **Why:** they are the example for the planned tool that gives a photo its place on the map from typed points.
+- **Files:** `samples/campus_photo.jpg`, `samples/campus_photo_points.csv`, `samples/SOURCES.md`, `docs/STATUS.md`
+- **Next:** build that tool on branch `georeference`.
+
 ## 2026-12-31 - Phase 1: basic fixes
 
 ### 1. Notes files
