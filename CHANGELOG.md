@@ -2,6 +2,16 @@
 
 Newest first. Each entry says what changed, why, which files, and what is next.
 
+## 2027-01-01 - Phase 2, Feature 6, Stage 6A baseline analysis
+
+- Documented the AI pipeline, overlapping windows and possible causes of large building regions.
+  Checked the historical city and village area counts and measured straight edges to guide later comparisons.
+- Added a read-only example check and a separate AI capture command that preserves each run.
+  Classification, tiling and saved examples are unchanged.
+- Files changed include `tile_edge_baseline.py`, [the baseline guide](docs/phase2/tile-edges.md),
+  `docs/STATUS.md` and `CHANGELOG.md`.
+- Next, obtain both missing original JFIFs and record fresh runs before testing fixes.
+
 ## 2026-12-31 - Phase 1: basic fixes
 
 ### 1. Notes files

@@ -1,6 +1,6 @@
 # Project status
 
-Last update: 2026-12-31
+Last update: 2027-01-01
 
 **Goal now:** land-cover mapping. Colour in what is on the ground (road, water, forest, building...)
 in a satellite or drone image, and measure it, inside QGIS.
@@ -20,7 +20,9 @@ in a satellite or drone image, and measure it, inside QGIS.
 
 ## In progress
 
-- The Phase 1 changes are not committed yet. The owner commits them by hand, on branch `rishank`.
+- Phase 2, Feature 6 (tile edges), branch `feature-tile-edges`. [Stage 6A analysis](phase2/tile-edges.md)
+  verified the two historical maps and documented the current tile layout. The algorithms are unchanged.
+  Fresh AI runs are blocked until `gisImage.jfif` and `plot_3782_plot_images_1.jfif` are available.
 - Still to check by hand: both tools inside the real QGIS window (`TESTING.md`, Part E).
   They were only tested with QGIS's own Python, without the window.
 
@@ -46,9 +48,7 @@ Good to know:
 
 ## Next steps
 
-1. Check the two tools in QGIS (`TESTING.md`, Part E), then commit Phase 1.
-2. Decide what Phase 2 is. Suggestions from the PDF report, not decided yet:
-   - fix the straight edges at tile borders,
-   - hand-label a few areas to measure accuracy,
-   - use images with real map coordinates (GeoTIFF) to get square metres and hectares.
-3. Later: decide whether to do flood-risk mapping.
+1. Obtain both originals and follow the [baseline procedure](phase2/tile-edges.md).
+   Preserve the logs and maps before changing how tiles are generated or combined.
+2. Review seams and merged buildings against those baselines. Check the two QGIS tools separately.
+3. Future options include hand labels for accuracy and georeferenced imagery for measured areas.
