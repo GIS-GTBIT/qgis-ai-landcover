@@ -185,3 +185,180 @@ fresh area tables from verified runs. Compare overlays at the listed boundaries
 and elsewhere. Save review notes with pixel coordinates beside each run and
 summarise them here before changing the algorithm. Check whether shorter seams
 come at the cost of missed roads, roofs or fields.
+
+## Stage 6B · AI configuration experiments
+
+The samples are separate scenes. Neither replaces the original city or village.
+The historical maps above are excluded from every controlled comparison.
+Stage 6B keeps the existing tile generator, maximum-score merge, cleanup,
+hybrid water rule and default YAML. It adds optional observation of detections.
+
+### Reproduction
+
+Use the project environment and run one case at a time with the same machine
+and cached weights. The first model load may require internet access. On a
+new installation first warm the cache by running one variant separately.
+Once the weights are available, these PowerShell commands use offline mode.
+
+```powershell
+$py = '.\venv\Scripts\python.exe'
+$env:HF_HUB_OFFLINE = '1'
+& $py tile_edge_experiments.py sample --plan
+& $py tile_edge_experiments.py satellite
+& $py tile_edge_experiments.py sample
+# Only when the original sources are available
+& $py tile_edge_experiments.py city --original "$HOME\Downloads\gisImage.jfif"
+& $py tile_edge_experiments.py village --original "$HOME\Downloads\plot_3782_plot_images_1.jfif"
+```
+
+Use `--variants baseline C` for just the building pair or `--plan` to print
+configurations, class IDs and tile coordinates without inference. The two
+sample cases use repository files only. City and village require the original
+names, dimensions and RGB bands. Verify provenance independently.
+
+| Run | Single change from the comparison baseline |
+|---|---|
+| default | Separate unchanged YAML run with the default prompt for samples or the historical class order for originals |
+| baseline | Unmodified settings with building included |
+| A | Maximum box area fraction 0.8 → 0.4 for **every** class |
+| B | Tile size 640 → 1024 px |
+| C | Building phrase `building roof` → `house roof` |
+| D64, D192, D256 | Requested overlap 128 → 64, 192 or 256 px respectively |
+
+On samples the default IDs are 1 road, 2 waterbody and 3 forest. All controlled
+runs append 4 building. City keeps its four original classes, so default and
+baseline repeat the same configuration. Village appends building as ID 4
+for the comparisons. ID 0 always denotes unclassified. Only compare A–D to
+the building-inclusive baseline for that image.
+
+Each invocation creates `outputs/phase2/experiments/<UTC timestamp>/<case>/`.
+Keep the parent comparison CSV and every variant directory. Each contains
+a JSON manifest with SHA-256 input and source hashes, Git HEAD and local
+changes, effective settings and class definitions, model information, host,
+tile windows, command and paths. The classifier writes its normal output
+files. The combined execution log includes model device, tile progress and
+diagnostics. Times measure the classifier subprocess from launch through
+exit, including imports, model loading, diagnostics and export. Analysis of
+saved files is outside the timer. Failed runs retain their logs. Re-run
+failed variants in a fresh directory after checking the cause.
+
+### Reading measurements
+
+- The CSV reports raw pixel counts and the largest 4-connected building
+  component. A blank building cell means the class was omitted. Zero means
+  it was requested and absent.
+- The Stage 6A all-image runs of label changes remain in the JSON. The new
+  horizontal and vertical seam columns restrict that calculation to internal
+  tile starts and ends. Blank means no boundary exists in that direction.
+  Zero means a boundary exists with no label change. A real straight road
+  can also trigger this measure.
+- The runner sets `LANDCOVER_BOX_LOG=1` only in the child process. Each
+  `BOXES` JSON line records a tile and phrase. Box x and y are local to that
+  window. Width and height are in pixels. Fraction uses the actual window
+  area. Confidence is from the detector. Mask size counts positive pixels
+  before colour checks, merging and cleanup. Oversize boxes never reach SAM
+  and have null mask size. A detector miss produces an empty box list.
+  Overlapping mask areas cannot be summed as unique ground area.
+- To investigate oversized boxes, compare building detections with fractions
+  in (0.4, 0.8] against smaller detections in the same baseline. Check A for
+  the corresponding rejections, lost roofs and changes to competing classes.
+  A correlation with component size alone cannot establish which detection
+  supplied each winning pixel.
+
+### Geometry check
+
+| Image | Baseline origins by axis (px) | A, C | B | D64 / D192 / D256 |
+|---|---|---:|---:|---:|
+| sample.jpg.jpeg, 1024 × 768 | x 0,384 and y 0,128 | 4 | 1 | 4 / 4 / 4 |
+| satellite.png, 515 × 313 | x 0 and y 0 | 1 | 1 | 1 / 1 / 1 |
+| City, dimensions only | See Stage 6A | 6 | 2 | 4 / 6 / 6 |
+| Village, dimensions only | See Stage 6A | 6 | 2 | 6 / 8 / 8 |
+
+The table counts windows from `make_tiles`. For both samples D produces
+exactly the baseline coordinates. In the larger sample the actual overlaps
+are 256 horizontally and 512 vertically because the final windows touch
+the far edges. Varying the requested overlap leaves no geometric contrast
+on either sample. B naturally yields a single window on each sample through
+the existing tiler. Neither sample tests B across an internal boundary.
+
+### Measured results · 2 January 2027
+
+Git HEAD `34ded501050c74e2497eda63c4f83add30ed8909` with local 6B instrumentation.
+Each run records the working source hashes. All runs used the same CPU host
+and software described in 6A, cached GroundingDINO Swin-B, BERT and SAM 2
+Hiera Tiny, with the network disabled for model lookup. Local series IDs
+under `outputs/phase2/experiments/` use UTC.
+
+| Case | Series | Input SHA-256 |
+|---|---|---|
+| satellite.png | `20270101T200940400103Z/satellite` | `8fc06f0c436607fc0283635f73ed32a58ec80e17f77a5c9637dfcf1f5c06c909` |
+| sample.jpg.jpeg | `20270101T203730505573Z/sample` | `97f77352ed1e3dd8df46054bcdee0ba9d4471eafc2f46944cda982df031db014` |
+
+One observation per setting. Times include process startup and varied even
+for identical windows. H/V means longest horizontal/vertical candidate seam
+in pixels. Largest refers to a single building component. All class areas
+are pixels. A dash means the class or the internal boundary was absent.
+
+#### satellite
+
+| Run | Seconds | Tiles | H/V | Largest | Building | Road | Water | Forest | Unclassified |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| default | 167.343 | 1 | - | - | - | 18601 | 16399 | 9713 | 116482 |
+| baseline | 161.992 | 1 | - | 0 | 0 | 18601 | 16399 | 9713 | 116482 |
+| A | 158.528 | 1 | - | 0 | 0 | 18601 | 16399 | 9713 | 116482 |
+| B | 151.583 | 1 | - | 0 | 0 | 18601 | 16399 | 9713 | 116482 |
+| C | 220.317 | 1 | - | 2706 | 2706 | 16407 | 15979 | 9713 | 116390 |
+| D64 | 257.795 | 1 | - | 0 | 0 | 18601 | 16399 | 9713 | 116482 |
+| D192 | 270.683 | 1 | - | 0 | 0 | 18601 | 16399 | 9713 | 116482 |
+| D256 | 273.053 | 1 | - | 0 | 0 | 18601 | 16399 | 9713 | 116482 |
+
+#### sample
+
+| Run | Seconds | Tiles | H/V | Largest | Building | Road | Water | Forest | Unclassified |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| default | 592.944 | 4 | 2/24 | - | - | 94205 | 653 | 231822 | 459752 |
+| baseline | 351.442 | 4 | 2/24 | 19719 | 35745 | 88173 | 653 | 231822 | 430039 |
+| A | 400.205 | 4 | 73/25 | 19719 | 35745 | 87994 | 653 | 157969 | 504071 |
+| B | 137.863 | 1 | - | 19842 | 29823 | 50378 | 653 | 231739 | 473839 |
+| C | 395.723 | 4 | 2/24 | 19815 | 39687 | 88172 | 653 | 231822 | 426098 |
+| D64 | 389.413 | 4 | 2/24 | 19719 | 35745 | 88173 | 653 | 231822 | 430039 |
+| D192 | 392.146 | 4 | 2/24 | 19719 | 35745 | 88173 | 653 | 231822 | 430039 |
+| D256 | 394.04 | 4 | 2/24 | 19719 | 35745 | 88173 | 653 | 231822 | 430039 |
+
+### What changed and what to keep
+
+- **A, box limit.** On sample, all 16 baseline building detections covered
+  at most 9.81% of their tile. The largest box in tile 2 yielded a 19,554 px
+  mask at confidence 0.431. The biggest final component starts at (547,161)
+  and spans 228 × 163 px. Lowering the limit left **every building pixel
+  unchanged**. It rejected a 41.42% road box in tile 1 and a 56.54% tree
+  box in tile 3 (baseline masks 6,608 and 189,828 px). Forest lost 73,853 px
+  and road lost 179 px. The overlay shows a new cut across woodland at
+  y=640, x in [3,76). Keep 0.8. The samples give no evidence that boxes
+  between 40% and 80% caused their large building masks. The original city
+  block remains unexplained without fresh detections.
+- **B, larger windows.** The sample took 137.863 s compared with 351.442 s
+  for baseline. The preview retains the motorway, but loses local roads and
+  smaller roofs. Road falls by 37,795 px and building by 5,922 px. Consider
+  1024 for a quick overview only. One window cannot demonstrate better
+  stitching. Keep 640 for now.
+- **C, prompt.** Sample gains 3,942 building pixels overall, including a
+  plausible roof at upper left and a questionable patch around a pool right
+  of centre. Many homes under the lower tree canopy remain unlabelled as
+  buildings. The satellite baseline's sole building box (99.97%, confidence
+  0.530) was already rejected. The alternative also rejected a near-total
+  box but accepted a 3.10% box at confidence 0.252. Its 2,711 px mask became
+  a 2,706 px component over the pier at (414,253), including possible paving.
+  Most residential roofs are still missed. Water also appears over rooftops
+  at upper right in both previews. Retain `building roof` pending labelled
+  evaluation. These observations are visual hypotheses, not accuracy scores.
+- **D, overlap.** All six D rasters match the corresponding four-class
+  baseline pixel for pixel. Keep 128 until tested on different window grids.
+  The satellite A and B rasters also match its baseline exactly. Variations
+  in timing on identical grids preclude a reliable overlap speed ranking.
+- **Next.** The tooling is ready for Stage 6C comparisons. All 16 sample runs
+  passed manifest, source, tile-log, raster and CSV checks. Both complete
+  original-image series remain blocked by the missing JFIFs. Capture them
+  on this version before evaluating a new algorithm against those scenes.
+  Include a larger image where several overlap values move internal borders.
+  Independent reference labels are still needed for accuracy.

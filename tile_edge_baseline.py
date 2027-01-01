@@ -31,10 +31,10 @@ def digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def longest_change(array):
+def longest_change(array, boundaries=None):
     """Longest continuous change across adjacent rows. Transpose for columns."""
     best = {"length": 0}
-    for i in range(1, len(array)):
+    for i in range(1, len(array)) if boundaries is None else sorted(boundaries):
         changed = array[i] != array[i - 1]
         edges = np.flatnonzero(np.diff(np.r_[False, changed, False]))
         for start, stop in edges.reshape(-1, 2):

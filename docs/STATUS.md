@@ -1,6 +1,6 @@
 # Project status
 
-Last update: 2027-01-01
+Last update: 2027-01-02
 
 **Goal now:** land-cover mapping. Colour in what is on the ground (road, water, forest, building...)
 in a satellite or drone image, and measure it, inside QGIS.
@@ -20,9 +20,10 @@ in a satellite or drone image, and measure it, inside QGIS.
 
 ## In progress
 
-- Phase 2, Feature 6 (tile edges), branch `feature-tile-edges`. [Stage 6A analysis](phase2/tile-edges.md)
-  verified the two historical maps and documented the current tile layout. The algorithms are unchanged.
-  Fresh AI runs are blocked until `gisImage.jfif` and `plot_3782_plot_images_1.jfif` are available.
+- Phase 2, Feature 6, branch `feature-tile-edges`. [Stage 6B experiments](phase2/tile-edges.md#stage-6b--ai-configuration-experiments)
+  completed 16 AI runs on the two repository samples. Keep existing defaults. The stricter box
+  limit cut through woodland and left building pixels unchanged. Overlap never moved the sample
+  windows. City and village runs still need `gisImage.jfif` and `plot_3782_plot_images_1.jfif`.
 - Still to check by hand: both tools inside the real QGIS window (`TESTING.md`, Part E).
   They were only tested with QGIS's own Python, without the window.
 
@@ -48,7 +49,7 @@ Good to know:
 
 ## Next steps
 
-1. Obtain both originals and follow the [baseline procedure](phase2/tile-edges.md).
+1. Obtain both originals and run the [Stage 6B comparisons](phase2/tile-edges.md) on the current tiler.
    Preserve the logs and maps before changing how tiles are generated or combined.
 2. Review seams and merged buildings against those baselines. Check the two QGIS tools separately.
 3. Future options include hand labels for accuracy and georeferenced imagery for measured areas.

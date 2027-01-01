@@ -2,6 +2,15 @@
 
 Newest first. Each entry says what changed, why, which files, and what is next.
 
+## 2027-01-02 - Phase 2, Feature 6, Stage 6B configuration experiments
+
+- Added `tile_edge_experiments.py`, reused `tile_edge_baseline.py` for boundary measurements
+  and added optional box and mask logs in `landcover/ai_segment.py` to investigate building blocks.
+- Recorded 16 fresh sample runs in [the experiment guide](docs/phase2/tile-edges.md) and updated
+  `docs/STATUS.md`. Added offline checks in `tests/test_tile_edge_experiments.py`.
+- Kept defaults and tiling unchanged. Next, run the original scenes when available and compare
+  on images where requested overlap changes the tile grid.
+
 ## 2027-01-01 - Phase 2, Feature 6, Stage 6A baseline analysis
 
 - Documented the AI pipeline, overlapping windows and possible causes of large building regions.
