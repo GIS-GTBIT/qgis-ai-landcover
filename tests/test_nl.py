@@ -1,6 +1,6 @@
 """Checks that plain-English requests are understood correctly (built-in rules, no AI needed).
 
-Run:  D:\\qgis-ai-landcover\\venv\\Scripts\\python.exe tests\\test_nl.py
+Run:  .\\self_check.bat   (it runs this file with the AI Python)
 """
 import sys
 from pathlib import Path

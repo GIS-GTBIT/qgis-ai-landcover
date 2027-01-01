@@ -3,36 +3,51 @@ REM One-click check that the tool is installed and working (takes about 1 minute
 REM Double-click this file, or run  .\self_check.bat  in a terminal in this folder.
 setlocal
 cd /d "%~dp0"
-set PY=D:\qgis-ai-landcover\venv\Scripts\python.exe
+call "%~dp0_paths.bat"
 set HF_HUB_DISABLE_SYMLINKS_WARNING=1
 set FAIL=0
 
 echo.
-echo [1/5] Python environment ...
-if exist "%PY%" (echo       OK  %PY%) else (echo       FAIL  not found: %PY%  - run setup_env.bat & set FAIL=1 & goto :end)
+echo [1/6] Python environment ...
+if not exist "%LC_PY%" goto :nopython
+echo       OK  "%LC_PY%"
 
-echo [2/5] Libraries (torch, rasterio, samgeo, ...) ...
-"%PY%" -W ignore -c "import torch, rasterio, geopandas, cv2, yaml, matplotlib, transformers, samgeo.text_sam; assert transformers.__version__.startswith('4'), 'transformers must be 4.x'; print('      OK  torch', torch.__version__, '| transformers', transformers.__version__)" 2>nul || (echo       FAIL  a library is missing or wrong - run setup_env.bat & set FAIL=1)
+echo [2/6] Libraries (torch, rasterio, samgeo, ...) ...
+"%LC_PY%" -W ignore -c "import torch, rasterio, geopandas, cv2, yaml, matplotlib, transformers, samgeo.text_sam; assert transformers.__version__.startswith('4'), 'transformers must be 4.x'; print('      OK  torch', torch.__version__, '| transformers', transformers.__version__)" 2>nul || (echo       FAIL  a library is missing or wrong - see Troubleshooting in TESTING.md & set FAIL=1)
 
-echo [3/5] AI model files ...
-if exist "D:\qgis-ai-landcover\models\huggingface" (echo       OK  D:\qgis-ai-landcover\models\huggingface) else (echo       NOTE  not downloaded yet - they download on the first AI run)
+echo [3/6] AI model files ...
+if exist "%LC_MODELS%\huggingface" (echo       OK  "%LC_MODELS%\huggingface") else (echo       NOTE  not downloaded yet - they download on the first AI run)
 
-echo [4/5] Plain-English understanding (16 test sentences) ...
-"%PY%" -W ignore tests\test_nl.py > "%TEMP%\lc_nltest.txt" 2>&1 && (findstr /c:"passed" "%TEMP%\lc_nltest.txt") || (type "%TEMP%\lc_nltest.txt" & set FAIL=1)
+echo [4/6] Plain-English understanding (16 test sentences) ...
+"%LC_PY%" -W ignore tests\test_nl.py > "%TEMP%\lc_nltest.txt" 2>&1 && (findstr /c:"passed" "%TEMP%\lc_nltest.txt") || (type "%TEMP%\lc_nltest.txt" & set FAIL=1)
 
-echo [5/5] Full classification of the sample image (classic method) ...
-"%PY%" -W ignore classify.py samples\sample.jpg.jpeg --prompt "road, waterbody, forest" --method classic --out outputs\self_check > "%TEMP%\lc_run.txt" 2>&1
-if exist outputs\self_check\sample_classified.tif if exist outputs\self_check\sample_landcover.gpkg if exist outputs\self_check\sample_preview.png if exist outputs\self_check\sample_areas.csv (
-    echo       OK  all 4 output files made in outputs\self_check
-    findstr /r /c:"^ *[0-9]  [a-z]" "%TEMP%\lc_run.txt"
-) else (
-    echo       FAIL  classification did not finish:
-    type "%TEMP%\lc_run.txt"
-    set FAIL=1
-)
+echo [5/6] Clean shapes: no tiny pieces, no broken polygons ...
+"%LC_PY%" -W ignore tests\test_postprocess.py > "%TEMP%\lc_pptest.txt" 2>&1 && (findstr /c:"passed" "%TEMP%\lc_pptest.txt") || (type "%TEMP%\lc_pptest.txt" & set FAIL=1)
+
+echo [6/6] Full classification of the sample image (quick test mode, no AI) ...
+"%LC_PY%" -W ignore classify.py samples\sample.jpg.jpeg --prompt "road, waterbody, forest" --method classic --out outputs\self_check > "%TEMP%\lc_run.txt" 2>&1 || goto :runfail
+if not exist outputs\self_check\sample_classified.tif goto :runfail
+if not exist outputs\self_check\sample_landcover.gpkg goto :runfail
+if not exist outputs\self_check\sample_preview.png goto :runfail
+if not exist outputs\self_check\sample_areas.csv goto :runfail
+echo       OK  all 4 output files made in outputs\self_check
+findstr /r /c:"^ *[0-9]  [a-z]" "%TEMP%\lc_run.txt"
+goto :end
+
+:runfail
+echo       FAIL  classification did not finish:
+type "%TEMP%\lc_run.txt"
+set FAIL=1
+goto :end
+
+:nopython
+echo       FAIL  not found: "%LC_PY%"
+echo       Run setup_env.bat, or write the folder of your AI install in local_path.txt.
+set FAIL=1
 
 :end
 echo.
 if %FAIL%==0 (echo ALL CHECKS PASSED) else (echo SOME CHECKS FAILED - see the messages above)
 echo.
 pause
+exit /b %FAIL%

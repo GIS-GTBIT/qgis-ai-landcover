@@ -9,6 +9,7 @@ import yaml
 
 PROJECT_DIR = Path(__file__).resolve().parent.parent
 DEFAULT_CONFIG = PROJECT_DIR / "config.yaml"
+LOCAL_PATH_FILE = PROJECT_DIR / "local_path.txt"   # optional: one line with a folder path
 
 # Colours for classes that are not listed in config.yaml (tab20-like palette)
 AUTO_COLOURS = [
@@ -49,6 +50,23 @@ def load_config(path: str | os.PathLike | None = None) -> dict:
     cfg.setdefault("classes", {})
     cfg.setdefault("classic", {})
     return cfg
+
+
+def install_dir() -> Path:
+    """Folder that holds "venv" and "models": the one written in local_path.txt,
+    or the project folder if that file doesn't exist. (_paths.bat does the same.)"""
+    if LOCAL_PATH_FILE.is_file():
+        for line in LOCAL_PATH_FILE.read_text(encoding="utf-8-sig", errors="replace").splitlines():
+            line = line.replace('"', "").strip()
+            if line:
+                return Path(line)
+    return PROJECT_DIR
+
+
+def model_dir(cfg: dict) -> Path:
+    """Folder for the AI model files: model_cache_dir in config.yaml, or <install folder>/models."""
+    override = str(cfg.get("model_cache_dir") or "").strip()
+    return Path(override) if override else install_dir() / "models"
 
 
 def apply_overrides(cfg: dict, items: list[str]) -> list[str]:

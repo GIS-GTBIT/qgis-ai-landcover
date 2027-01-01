@@ -7,9 +7,9 @@ Total time: about 30 minutes (most of it is waiting for the AI method).
 
 ## Part A: Automatic check (1 minute)
 
-1. Open File Explorer → `C:\Users\HP\Documents\qgis-ai-landcover`.
+1. Open your project folder (`qgis-ai-landcover`) in File Explorer.
 2. Double-click **`self_check.bat`**.
-3. ✅ You should see five `OK` lines, `16 passed, 0 failed`, an area table, and at the end
+3. ✅ You should see six numbered steps with `OK`, `16 passed, 0 failed`, `8 passed, 0 failed`, an area table, and at the end
    **ALL CHECKS PASSED**. Press any key to close.
 
 If something says `FAIL`, stop here and look at the Troubleshooting table at the bottom.
@@ -18,24 +18,24 @@ If something says `FAIL`, stop here and look at the Troubleshooting table at the
 
 ## Part B: Open a terminal in the project folder (used in Parts C–D)
 
-1. In File Explorer, open `C:\Users\HP\Documents\qgis-ai-landcover`.
+1. In File Explorer, open your project folder (`qgis-ai-landcover`).
 2. Click in the **address bar** (where the folder path is shown), type `cmd`, press **Enter**.
    A black window opens, already in the right folder.
 
 ---
 
-## Part C: The command-line tool (classic + AI)
+## Part C: The command-line tool
 
-**C1. Classic method (fast)** - type and press Enter:
+**C1. Quick test mode (colour rules)** - type and press Enter:
 ```
 .\classify.bat samples\sample.jpg.jpeg --prompt "road, waterbody, forest" --method classic
 ```
-✅ In a few seconds: an area table with road ≈ 2.0 %, waterbody ≈ 0.1 %, forest ≈ 40.0 %.
+✅ In about 10 seconds: the line `Quick test mode (colour rules), less accurate for roads`, then an area table with road ≈ 2.0 %, waterbody ≈ 0.1 %, forest ≈ 40.0 %.
 Open `outputs\sample\sample_preview.png`. You'll see the photo, the coloured map and the overlay.
 
-**C2. AI method (slow, 6–8 minutes)**
+**C2. The normal AI run (slow, 6–8 minutes)** - AI is the main method, so you don't have to name it
 ```
-.\classify.bat samples\sample.jpg.jpeg --prompt "road, waterbody, forest" --method ai --out outputs\test_ai
+.\classify.bat samples\sample.jpg.jpeg --prompt "road, waterbody, forest" --out outputs\test_ai
 ```
 ✅ You see `Model ready`, then lines like `tile 1/4  road ... objects=7`.
 At the end: road ≈ 12 %, waterbody ≈ 0.1 % (the pools), forest ≈ 29.5 %.
@@ -46,7 +46,7 @@ wooded area green.
 ```
 .\classify.bat samples\sample.jpg.jpeg --prompt "forest" --method classic --pixel-size 0.5 --out outputs\test_m2
 ```
-✅ The table now has **Area m2** and **Hectares** columns (forest ≈ 78,700 m² ≈ 7.9 ha).
+✅ The table now has **Area m2** and **Hectares** columns (forest ≈ 78,600 m² ≈ 7.9 ha).
 
 ---
 
@@ -56,7 +56,7 @@ wooded area green.
 ```
 .\ask.bat "how much forest and water is in sample.jpg.jpeg? ignore swimming pools, fast"
 ```
-✅ First you see **"Here is what I understood"**: Classes forest, waterbody; Method classic;
+✅ First you see **"Here is what I understood"**: Classes forest, waterbody; Method Quick test mode;
 Pools left out. At the end there's an **Answer:** line, e.g. *"Forest covers 40.0% of the image"*.
 
 **D2. Only show what it understood (nothing runs)**
@@ -72,8 +72,8 @@ Pools left out. At the end there's an **Answer:** line, e.g. *"Forest covers 40.
 Then type these one at a time (Enter after each):
 ```
 help
-find trees in satellite.png, fast
-now water too, quick
+find trees in satellite.png, fast, save as chat_test
+now water too, quick, save as chat_test
 quit
 ```
 ✅ `help` shows examples. The second request shows **Classes: forest, waterbody**, so it
@@ -87,7 +87,7 @@ remembered the image and the earlier class. `quit` says **Bye!**
 
 **D5. Open in QGIS** (close any unsaved QGIS work first)
 ```
-.\ask.bat "find roads, trees and water in satellite.png, fast, open it in qgis"
+.\ask.bat "find roads, trees and water in satellite.png, fast, open it in qgis, save as qgis_test"
 ```
 ✅ QGIS opens by itself with 3 layers: the coloured **land cover polygons** on top,
 **classified** (switched off), and the **photo** underneath, with the colours lined up on the photo.
@@ -96,10 +96,10 @@ remembered the image and the earlier class. `quit` says **Bye!**
 
 ## Part E: Inside QGIS (Processing Toolbox)
 
-**E1. Add (or re-add) both tools** (only needed once, and again after updates)
+**E1. Add (or re-add) both tools** (only needed once, and again after updates, because QGIS keeps its own copy)
 1. Open QGIS → menu **Processing → Toolbox**.
 2. Python icon (two snakes) at the top of the Toolbox → **Add Script to Toolbox…**
-3. Choose `C:\Users\HP\Documents\qgis-ai-landcover\qgis\landcover_processing.py` → **Open**.
+3. Go to your project folder → `qgis` → choose `landcover_processing.py` → **Open**.
    If it asks to replace the old one → **Yes**.
 4. Repeat steps 2–3 with **`landcover_ask.py`** (same folder).
 5. ✅ Under **Scripts → AI Land Cover** you see **AI Land Cover Classification** and **Ask in plain English**.
@@ -107,17 +107,19 @@ remembered the image and the earlier class. `quit` says **Bye!**
 **E2. Load the photo**
 Drag `samples\sample.jpg.jpeg` from File Explorer into the QGIS map. If QGIS asks for a CRS, click **OK**.
 
-**E3. Classification tool**
-1. Double-click **AI Land Cover Classification**.
-2. Input image = `sample`, Classes = `road, waterbody, forest`, Method = **Classic**, leave the output folder as it is.
-3. Click **Run**.
+**E3. Classification tool** (uses AI: 6–8 minutes)
+1. Double-click **AI Land Cover Classification**. ✅ There is no "Method" choice any more.
+2. First time only: leave **Project folder** empty and click **Run**. ✅ QGIS tells you the Project folder is
+   missing or wrong. Now click `…` next to it and choose your `qgis-ai-landcover` folder.
+   (If it is already filled in, QGIS remembered it. Go on.)
+3. Input image = `sample`, Classes = `road, waterbody, forest`, leave the output folder as it is. Click **Run**.
 4. ✅ The log shows the area table, and two new coloured layers appear.
    In the Layers panel, drag the **sample** photo layer to the bottom so you can see it under the colours.
 5. Right-click **sample land cover polygons** → **Open Attribute Table**.
    ✅ Columns `class_id`, `class_name`, `color`, `area_px`.
 
-**E4. Ask tool**
-1. Double-click **Ask in plain English**.
+**E4. Ask tool** (the word "quick" makes this a quick test)
+1. Double-click **Ask in plain English**. ✅ **Project folder** is already filled in.
 2. Type: `how much tree cover and water is there? ignore the swimming pools, quick`
 3. Image = `sample` → **Run**.
 4. ✅ The log shows "Here is what I understood", then an **Answer:**, and the layers are added.
@@ -128,7 +130,7 @@ Drag `samples\sample.jpg.jpeg` from File Explorer into the QGIS map. If QGIS ask
 
 1. Put any top-down satellite or drone image in `samples` (or leave it on the Desktop).
 2. Run: `.\ask.bat "find roads, water and trees in YOURFILE.png, fast"`
-3. Then try the AI version (drop the word `fast`) and compare the two preview pictures.
+3. Then do the real AI run (drop the word `fast`) and compare the two preview pictures.
 4. If a class is missed: add `more sensitive`, or try other words (e.g. `'tree canopy'` in quotes).
 
 ---
@@ -147,13 +149,14 @@ Only if you have an Anthropic API key.
 
 | You see | What to do |
 |---|---|
-| `FAIL not found: D:\qgis-ai-landcover\venv...` | the D: drive folder was removed → double-click `setup_env.bat` (takes ~15 min) |
-| `transformers must be 4.x` | run `D:\qgis-ai-landcover\uv.exe pip install --python D:\qgis-ai-landcover\venv\Scripts\python.exe "transformers<5"` |
+| `FAIL  not found: ...python.exe` | the AI install is not where the tool looks → check the folder in `local_path.txt`. If there is no install yet, double-click `setup_env.bat` (takes ~15 min) |
+| `transformers must be 4.x` | run `uv pip install --python "<install folder>\venv\Scripts\python.exe" "transformers==4.57.6"` (`<install folder>` = the folder in `local_path.txt`, or the project folder) |
 | `'classify.bat' is not recognized` | type it with `.\` in front, and make sure the terminal is in the project folder (Part B) |
 | AI run seems stuck at "Loading LangSAM" | normal for 20–60 s; the first-ever run downloads 1.5 GB |
 | QGIS: tool not in Toolbox | redo E1; use the search box at the top of the Toolbox (`land cover`) |
-| QGIS: "AI Python not found" | check `python_exe:` at the top of `config.yaml` |
+| QGIS: "AI Python not found" | check the folder in `local_path.txt` |
+| QGIS: "Project folder is missing or wrong" | choose the folder that contains `classify.py` |
 | Colours don't line up with the photo | drag the photo layer to the **bottom** of the Layers panel |
 | A test result is a bit different from the numbers here | small differences (± a few %) are fine; the AI can vary slightly |
 
-When you've finished, you can delete the test folders in `outputs` (`test_ai`, `test_m2`, `self_check`, `naples`).
+When you've finished, you can delete the test folders in `outputs` (`test_ai`, `test_m2`, `sample`, `self_check`, `chat_test`, `qgis_test`).

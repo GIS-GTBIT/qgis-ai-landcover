@@ -3,9 +3,9 @@ AI Land-Cover Classification - command-line tool
 
 Examples:
     python classify.py samples/sample.jpg --prompt "road, waterbody, forest"
-    python classify.py samples/sample.jpg --prompt "road, waterbody, forest" --method classic
-    python classify.py my_image.tif --prompt "road, building, grass" --method ai
+    python classify.py my_image.tif --prompt "road, building, grass"
     python classify.py photo.jpg --prompt "forest, waterbody" --pixel-size 0.5
+    python classify.py samples/sample.jpg --prompt "road, waterbody, forest" --method classic   (quick test)
 
 Outputs (in the --out folder, default "outputs/<image name>/"):
     <name>_classified.tif   classified raster (pixel value = class number)
@@ -49,6 +49,9 @@ def gpu_available() -> bool:
         return torch.cuda.is_available()
     except Exception:
         return False
+
+
+QUICK_TEST_NOTE = "Quick test mode (colour rules), less accurate for roads"
 
 
 def choose_method(requested: str) -> str:
@@ -103,8 +106,9 @@ def main(argv=None) -> int:
     p = argparse.ArgumentParser(description="Land-cover classification of an RGB image with AI (LangSAM) or colour rules.")
     p.add_argument("image", help="input image (JPG / PNG / TIF / GeoTIFF)")
     p.add_argument("--prompt", default=None, help='classes, comma separated, e.g. "road, waterbody, forest"')
-    p.add_argument("--method", choices=["auto", "ai", "classic"], default="auto",
-                   help="ai = LangSAM, classic = colour rules, auto = AI if a GPU exists (asks otherwise)")
+    p.add_argument("--method", choices=["ai", "classic", "auto"], default="ai",
+                   help="ai = LangSAM, the main method (default); classic = quick test with colour rules; "
+                        "auto = AI if a GPU exists (asks otherwise)")
     p.add_argument("--out", default=None, help="output folder (default: outputs/<image name>)")
     p.add_argument("--config", default=None, help="settings file (default: config.yaml next to this script)")
     p.add_argument("--pixel-size", type=float, default=None,
@@ -115,18 +119,17 @@ def main(argv=None) -> int:
                         '--set "classes.waterbody.min_area_px=400" (can be repeated)')
     args = p.parse_args(argv)
 
-    from landcover.settings import PROJECT_DIR, apply_overrides, build_classes, load_config, parse_prompt
+    from landcover.settings import PROJECT_DIR, apply_overrides, build_classes, load_config, model_dir, parse_prompt
 
     cfg = load_config(args.config)
     if args.set:
         for line in apply_overrides(cfg, args.set):
             log(f" Setting for this run: {line}")
-    # Store model downloads where the config says (keeps the C: drive free)
-    cache = cfg.get("model_cache_dir")
-    if cache:
-        Path(cache).mkdir(parents=True, exist_ok=True)
-        os.environ.setdefault("HF_HOME", str(Path(cache) / "huggingface"))
-        os.environ.setdefault("TORCH_HOME", str(Path(cache) / "torch"))
+    # Store model downloads in the install folder (see model_dir in landcover/settings.py)
+    cache = model_dir(cfg)
+    cache.mkdir(parents=True, exist_ok=True)
+    os.environ.setdefault("HF_HOME", str(cache / "huggingface"))
+    os.environ.setdefault("TORCH_HOME", str(cache / "torch"))
 
     t0 = time.time()
     image = Path(args.image)
@@ -155,6 +158,8 @@ def main(argv=None) -> int:
     log(" Classes: " + ", ".join(f"{c.id}={c.name}" for c in classes) + "   (0 = unclassified)")
     method = choose_method(args.method)
     log(f" Method : {method}")
+    if method == "classic":
+        log(f" {QUICK_TEST_NOTE}")
     log(f" Output : {out_dir}")
     progress(2)
 
@@ -183,6 +188,8 @@ def main(argv=None) -> int:
     log("\nCleaning up (smoothing + removing small pieces) and merging classes...")
     scores = postprocess.clean_scores(scores, classes, geo, int(cfg["cleanup"].get("morph_kernel", 3)), log=log)
     label = postprocess.merge(scores, classes)
+    # From here on, the raster, polygons, area table and preview all use this same cleaned map
+    label = postprocess.drop_small_pieces(label, classes, geo)
 
     tif = out_dir / f"{stem}_classified.tif"
     gpkg = out_dir / f"{stem}_landcover.gpkg"

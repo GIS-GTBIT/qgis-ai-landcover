@@ -12,24 +12,48 @@ A satellite image is just millions of coloured dots (pixels). **Classification**
 pixel a label: *this pixel is road, this one is water, this one is forest*. The result is a **map**
 where every class has its own colour, so you can measure for example "how much of this area is forest?".
 
-This tool can do it in two ways:
+**AI is the main method.** The tool always uses it unless you ask for a quick test.
 
-| Method | How it works | Speed (your laptop, no GPU) | Quality |
+| Method | How it works | Speed (laptop without NVIDIA GPU) | Quality |
 |---|---|---|---|
-| **AI** (`--method ai`) | **LangSAM**: *GroundingDINO* reads your words (e.g. "road") and draws boxes around matching things; *Segment Anything 2* then traces their exact outline. | slow: ~15–25 s per phrase per tile (+ ~1 min to load the models); a few minutes for a 1024×768 image | best; understands any class name |
-| **Classic** (`--method classic`) | Simple colour + texture rules (green-ness index "ExG", blue-ness, grey and long-thin shapes). | fast: ~5 seconds | OK for trees / pools, weak for roads; only knows forest, grass, water, road, building (red roofs), bare soil |
+| **AI** (main method) | **LangSAM**: *GroundingDINO* reads your words (e.g. "road") and draws boxes around matching things; *Segment Anything 2* then traces their exact outline. | slow: ~15–25 s per phrase per tile (+ ~1 min to load the models); about 6 minutes for a 1024×768 image | best; understands any class name |
+| **Classic** (helper) | Simple colour + texture rules (green-ness index "ExG", blue-ness, grey and long-thin shapes). | fast: ~10 seconds | less accurate for roads; only knows forest, grass, water, road, building (red roofs), bare soil |
+
+Classic has two jobs: the AI method uses its colour rules to **check and find water**, and you can use it
+as a **quick test mode** (`--method classic`, or the word "fast" in a sentence) to see if everything works.
 
 ---
 
-## 2. Where things are on your computer
+## 2. Install on a new computer
 
-| What | Where |
-|---|---|
-| The project (code, settings, results) | `C:\Users\HP\Documents\qgis-ai-landcover` |
-| The AI Python environment (~2 GB) | `D:\qgis-ai-landcover\venv` |
-| Downloaded AI model files (~1.5 GB, downloaded once) | `D:\qgis-ai-landcover\models\huggingface` |
+You need Windows, [QGIS](https://qgis.org), an internet connection and several GB of free disk space.
 
-The heavy parts are on **D:** because your C: drive is almost full.
+1. **Get the project.** On its GitHub page: green **Code** button → **Download ZIP** → unzip it
+   (for example into your Documents folder).
+2. **Install "uv"** (a small program that installs the AI parts). Press the **Windows key**, type `cmd`,
+   press **Enter**, then type this and press Enter. Close the window afterwards.
+   ```
+   winget install astral-sh.uv
+   ```
+3. **Optional: choose another drive.** The AI parts normally go into the project folder. If that drive is
+   almost full, create a file called `local_path.txt` in the project folder with Notepad and write
+   one folder path in it, for example `E:\my-ai-folder`.
+4. **Double-click `setup_env.bat`** and wait (about 15 minutes) until it says **Setup finished**.
+   It never replaces an AI install that already exists.
+5. **Double-click `self_check.bat`.** It should end with **ALL CHECKS PASSED**.
+6. **Add the two tools to QGIS** (section 5).
+
+The first AI run also downloads the AI models (~1.5 GB, only once).
+
+### Where the AI parts are
+
+The tool looks for two folders, `venv` (the AI Python, ~2 GB) and `models` (the AI model files, ~1.5 GB):
+
+1. If `local_path.txt` exists: inside the folder written in it.
+2. If not: inside the project folder.
+
+If yours are somewhere else, fill in `python_exe` and `model_cache_dir` in `config.yaml`. Normally both stay empty.
+`local_path.txt` is only for your own computer, so it is never saved in Git.
 
 The model files are:
 * **GroundingDINO Swin-B** (`groundingdino_swinb_cogcoor.pth`, ~900 MB) + its text model *bert-base-uncased* (~420 MB) — finds things from text.
@@ -40,27 +64,37 @@ The model files are:
 ```
 qgis-ai-landcover/
 ├── README.md              <- this guide
+├── TESTING.md             <- step-by-step test that everything works
+├── CHANGELOG.md           <- what changed and when
+├── CLAUDE.md              <- rules for Claude (the AI assistant that helps with the code)
+├── docs/STATUS.md         <- what is done, known problems, next steps
 ├── config.yaml            <- SETTINGS: colours, AI sensitivity, minimum sizes (edit with Notepad)
+├── local_path.txt         <- optional, only on your computer: where the AI parts are
 ├── classify.py            <- the tool
 ├── classify.bat           <- shortcut to run the tool (no setup needed)
-├── ask.bat / ask.py       <- PLAIN-ENGLISH interface ("find roads and trees, fast")
-├── tests/test_nl.py       <- checks that example sentences are understood correctly
-├── setup_env.bat          <- re-creates the AI Python environment if ever needed
+├── ask.bat / ask.py       <- PLAIN-ENGLISH interface ("find roads and trees")
+├── self_check.bat         <- one-click check that everything works
+├── setup_env.bat          <- installs the AI parts (once per computer)
+├── _paths.bat             <- helper: tells the other .bat files where the AI parts are
 ├── requirements.txt       <- exact library versions that work
 ├── landcover/             <- the program's parts
 │   ├── ai_segment.py      <- AI method (LangSAM)
-│   ├── classic.py         <- colour-rules method
-│   ├── tiling.py          <- cuts big images into 1024x1024 tiles
+│   ├── classic.py         <- colour rules (water check for the AI + quick test mode)
+│   ├── nl.py              <- understands plain-English requests
+│   ├── tiling.py          <- cuts big images into 640x640 tiles
 │   ├── postprocess.py     <- cleaning, merging classes, making polygons
 │   ├── report.py          <- area table, CSV, preview picture
 │   ├── imageio.py         <- reads images + location info
 │   ├── styles.py          <- makes QGIS colour styles
-│   └── settings.py        <- reads config.yaml
+│   └── settings.py        <- reads config.yaml and local_path.txt
 ├── qgis/
-│   ├── landcover_processing.py  <- the QGIS Toolbox tool
+│   ├── landcover_processing.py  <- QGIS tool: AI Land Cover Classification
+│   ├── landcover_ask.py         <- QGIS tool: Ask in plain English
+│   ├── make_project.py          <- makes the QGIS project for "open in qgis"
 │   └── styles/                  <- ready-made QGIS styles (.qml)
+├── tests/                 <- automatic checks (self_check.bat runs them)
 ├── samples/               <- put your images here
-└── outputs/               <- results appear here
+└── outputs/               <- results appear here (new results are not saved in Git)
 ```
 
 ---
@@ -81,15 +115,16 @@ For an image called `sample.jpg` the results go into `outputs\sample\`:
 
 ### Results on the sample image (`samples\sample.jpg.jpeg`, prompt `road, waterbody, forest`)
 
-| Class | AI method (pixels / %) | Classic method (pixels / %) |
+| Class | AI, the main method (pixels / %) | Classic, quick test (pixels / %) |
 |---|---|---|
-| 1 road | 94,141 / 12.0 % | 15,729 / 2.0 % |
-| 2 waterbody | 677 / 0.1 % (swimming pools) | 478 / 0.1 % |
-| 3 forest | 231,827 / 29.5 % | 314,842 / 40.0 % |
-| 0 unclassified | 459,787 / 58.5 % | 455,383 / 57.9 % |
+| 1 road | 94,139 / 12.0 % | 15,562 / 2.0 % |
+| 2 waterbody | 653 / 0.1 % (swimming pools) | 379 / 0.05 % |
+| 3 forest | 231,826 / 29.5 % | 314,354 / 40.0 % |
+| 0 unclassified | 459,814 / 58.5 % | 456,137 / 58.0 % |
 
-AI took ~6 minutes on this laptop (CPU only); Classic took ~3 seconds.
-See `outputs\sample_ai\sample_preview.png` and `outputs\sample_classic\sample_preview.png`.
+AI took ~7 minutes on a laptop without an NVIDIA GPU; Classic took ~7 seconds. (These are shares of the image, not
+accuracy scores.) The examples in `outputs\sample_ai` and `outputs\sample_classic` were made before the shape
+clean-up of 31 December 2026, so their numbers are slightly different.
 
 What we learned on this image:
 * The AI traces the **highway and local roads** well; it also marks the central car park as road (it is paved).
@@ -106,26 +141,27 @@ What we learned on this image:
 1. Press the **Windows key**, type `cmd`, press **Enter**. A black window opens.
 2. Go to the project folder – type this and press Enter:
    ```
-   cd C:\Users\HP\Documents\qgis-ai-landcover
+   cd "%USERPROFILE%\Documents\qgis-ai-landcover"
    ```
+   (If your project folder is somewhere else, open it in File Explorer, click the address bar, type `cmd` and press Enter.)
 3. Put your image in the `samples` folder (or use its full path).
 4. Run one of these:
 
-   **AI method:**
+   **Normal run (AI):**
    ```
-   .\classify.bat samples\sample.jpg.jpeg --prompt "road, waterbody, forest" --method ai
+   .\classify.bat samples\sample.jpg.jpeg --prompt "road, waterbody, forest"
    ```
-   **Classic method (fast):**
+   **Quick test mode (colour rules, less accurate for roads):**
    ```
    .\classify.bat samples\sample.jpg.jpeg --prompt "road, waterbody, forest" --method classic
    ```
    **More classes:**
    ```
-   .\classify.bat samples\sample.jpg.jpeg --prompt "road, waterbody, forest, building, grass, bare soil" --method ai
+   .\classify.bat samples\sample.jpg.jpeg --prompt "road, waterbody, forest, building, grass, bare soil"
    ```
    **Image without location info, but you know 1 pixel = 0.5 m:**
    ```
-   .\classify.bat samples\sample.jpg.jpeg --prompt "road, forest" --method ai --pixel-size 0.5
+   .\classify.bat samples\sample.jpg.jpeg --prompt "road, forest" --pixel-size 0.5
    ```
 5. Wait. The window shows progress and at the end prints an **area table** and where the files are.
 6. Open `outputs\<image name>\<image name>_preview.png` to see the result.
@@ -135,7 +171,7 @@ Options:
 | Option | Meaning |
 |---|---|
 | `--prompt "a, b, c"` | the classes, separated by commas. Order = class numbers 1, 2, 3… |
-| `--method ai` / `classic` | which method. If left out: AI when an NVIDIA GPU exists, otherwise it asks you. |
+| `--method classic` | quick test mode with colour rules, less accurate for roads. If left out, the tool uses AI. |
 | `--out folder` | where to save results (default `outputs\<image name>`) |
 | `--pixel-size 0.5` | metres per pixel, for approximate m² areas on images without location info |
 | `--tile-size 512` | tile size in pixels (default 640 from config); smaller = sees small things better, slower |
@@ -149,8 +185,12 @@ Options:
 1. Open **QGIS**.
 2. Menu **Processing → Toolbox** (the Toolbox panel appears on the right).
 3. At the top of the Toolbox click the **Python icon** (yellow/blue snake) → **Add Script to Toolbox…**
-4. Browse to `C:\Users\HP\Documents\qgis-ai-landcover\qgis\` and choose **`landcover_processing.py`** → **Open**.
+4. Go to your project folder, open the `qgis` folder and choose **`landcover_processing.py`** → **Open**.
 5. In the Toolbox, expand **Scripts → AI Land Cover**. You now see **AI Land Cover Classification**.
+6. The first time you open the tool, set **Project folder** to your `qgis-ai-landcover` folder (the one that
+   contains `classify.py`): click `…`, choose the folder, and run the tool. QGIS remembers it from then on, for both tools.
+
+> QGIS keeps its **own copy** of the tool. After an update of the project, repeat steps 3–4 and say **Yes** to replace the old one.
 
 ### Every time: classify an image
 
@@ -159,10 +199,10 @@ Options:
 3. Fill in:
    * **Input image** – choose your image layer (or click `…` to pick a file).
    * **Classes to find** – e.g. `road, waterbody, forest`.
-   * **Method** – *AI* (better, slow) or *Classic* (fast).
    * **Pixel size** – leave `0` unless your image has no location info and you know the metres per pixel.
-   * **Output folder** – click `…` → *Select Directory* and choose e.g. `C:\Users\HP\Documents\qgis-ai-landcover\outputs\my_run`.
-4. Click **Run**. The **Log** tab shows progress (the AI takes a few minutes on your laptop).
+   * **Output folder** – leave it as it is (results go to `outputs\<image name>`), or click `…` → *Select Directory*.
+   * **Project folder** – already filled in after the first time.
+4. Click **Run**. The **Log** tab shows progress (the AI takes several minutes without an NVIDIA GPU).
 5. When finished, two layers appear, already coloured:
    * *… classified* (the raster)
    * *… land cover polygons* (the vector, with areas – right-click → **Open Attribute Table**)
@@ -177,7 +217,7 @@ Instead of remembering options, type a normal sentence.
 
 **In the terminal** (open it in the project folder):
 ```
-.\ask.bat "find roads, trees and water in satellite.png on my desktop, fast"
+.\ask.bat "find roads, trees and water in satellite.png on my desktop"
 .\ask.bat "how much forest is in the sample image? 0.5 m per pixel, open it in qgis"
 .\ask.bat "map buildings and grass in the newest image in Downloads, ignore swimming pools"
 .\ask.bat "detect 'solar panel' and roads in town.tif, more sensitive, save as town_run"
@@ -196,7 +236,7 @@ What it understands:
 |---|---|
 | roads / streets / highway, water / lake / sea / pool, trees / woods / vegetation, buildings / houses / roofs, grass / lawn, sand / bare soil | picks those classes (any other name works too: put it in quotes, `'solar panel'`, or write `classes: a, b`) |
 | `satellite.png`, a full path, "the sample image", "the newest image on my desktop" | finds the image (looks in samples, Desktop, Downloads, Pictures, Documents) |
-| fast / quick / classic / without AI — or — AI / accurate / best | chooses the method (AI is the default) |
+| fast / quick / classic / without AI | quick test mode (colour rules), less accurate for roads. Without these words it always uses AI. |
 | "0.5 m per pixel", "30 cm resolution" | pixel size → areas in m² |
 | "ignore swimming pools", "ignore patches smaller than 100 m2 / 50 pixels" | clean-up settings for this run only |
 | "everything except buildings", "without trees" | all classes, minus those |
@@ -278,7 +318,7 @@ Open `config.yaml` with **Notepad**. Useful things to change:
 5. **Tile size** (`tile_size`, default 640): smaller (512) makes the AI look "closer" — better for small things like pools and buildings, but slower; larger (1024) is faster and better for big areas like forests.
 6. **Bigger SAM model** (`sam_model: sam2-hiera-small` or `-large`) traces outlines more precisely (bigger download, slower).
 7. **A computer with an NVIDIA GPU** makes the AI method 10–50× faster.
-8. For the **classic method**, adjust the colour rules in the `classic:` section (e.g. `exg_threshold`).
+8. For the **quick test mode**, adjust the colour rules in the `classic:` section (e.g. `exg_threshold`).
 
 ---
 
@@ -286,8 +326,9 @@ Open `config.yaml` with **Notepad**. Useful things to change:
 
 | Problem | Fix |
 |---|---|
-| `AI Python not found` in QGIS | check `python_exe:` in `config.yaml` points to `D:\qgis-ai-landcover\venv\Scripts\python.exe` |
-| `'BertModel' object has no attribute 'get_extended_attention_mask'` | transformers 5 got installed; in cmd run `D:\qgis-ai-landcover\uv.exe pip install --python D:\qgis-ai-landcover\venv\Scripts\python.exe "transformers<5"` |
-| AI very slow | normal without GPU; use `--method classic`, or `--tile-size 768`, or fewer classes |
+| `AI Python not found` | the AI parts are not installed, or `local_path.txt` points to the wrong folder: check it (section 2), or run `setup_env.bat` |
+| `Project folder is missing or wrong` in QGIS | in the form, set **Project folder** to the folder that contains `classify.py` |
+| `'BertModel' object has no attribute 'get_extended_attention_mask'` | transformers 5 got installed; in cmd run `uv pip install --python "<install folder>\venv\Scripts\python.exe" "transformers==4.57.6"` (`<install folder>` = the folder in `local_path.txt`, or the project folder) |
+| AI very slow | normal without GPU; use fewer classes or `--tile-size 768`. To only test that things work, use `--method classic` |
 | Out of memory | lower `tile_size` in `config.yaml` (e.g. 512) |
 | Class finds nothing | lower its `box_threshold`/`text_threshold`, or try other words in `ai_prompt` |

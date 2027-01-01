@@ -195,14 +195,15 @@ HELP_TEXT = """\
 Tell me in plain English what to do. Examples:
   classify satellite.png on my desktop
   find roads, trees and water in sample.jpg.jpeg
-  map buildings and grass in the newest image in Downloads, fast
+  map buildings and grass in the newest image in Downloads
   find forest and water but ignore swimming pools, 0.5 m per pixel
   how much forest is in the sample image? open it in qgis
   detect "solar panel" and roads in C:\\maps\\town.tif, more sensitive
 Words I understand:
   classes : road/street/highway, water/lake/river/sea/pool, trees/forest/vegetation,
             building/house/roof, grass/lawn/field, bare soil/sand  (or classes: a, b, c)
-  method  : fast / quick / classic   or   ai / accurate / best
+  method  : AI is always used, unless you say fast / quick / classic
+            (= quick test mode with colour rules, less accurate for roads)
   size    : "0.5 m per pixel", "30 cm resolution"
   clean-up: "ignore pools", "ignore patches smaller than 100 m2" (or 50 pixels)
   AI      : "more sensitive" / "stricter", "small tiles"
@@ -336,7 +337,7 @@ PLAN_SCHEMA = {
         "classes": {"type": "array", "items": {"type": "string"},
                     "description": "land-cover classes to find, in the user's order. Use road, waterbody, forest, building, grass, 'bare soil' where they fit; otherwise short English nouns"},
         "method": {"type": "string", "enum": ["ai", "classic", "default"],
-                   "description": "classic = fast colour rules (user says fast/quick/simple); ai = accurate LangSAM; default = not mentioned"},
+                   "description": "classic = quick test with colour rules (user says fast/quick/simple); ai = accurate LangSAM; default = not mentioned (AI is used)"},
         "pixel_size_m": {"anyOf": [{"type": "number"}, {"type": "null"}],
                          "description": "ground size of one pixel in metres, if the user said it"},
         "exclude_pools": {"type": "boolean", "description": "true if the user wants swimming pools left out"},

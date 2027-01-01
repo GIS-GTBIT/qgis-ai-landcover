@@ -1,7 +1,7 @@
 """
 Natural-language interface for the land-cover tool.
 
-    ask.bat "find roads and trees in satellite.png on my desktop, fast"
+    ask.bat "find roads and trees in satellite.png on my desktop"
     ask.bat "how much forest is in the sample image? open it in qgis"
     ask.bat                      (no sentence -> chat mode: type requests one after another)
 
@@ -46,10 +46,10 @@ def describe(plan: nl.Plan, cfg: dict) -> list[str]:
     classes = plan.classes or nl.parse_prompt_default(cfg)
     lines.append(f"  Classes  : {', '.join(classes)}" + ("" if plan.classes else "   (none named -> default list)"))
     if plan.method == "classic":
-        lines.append("  Method   : classic colour rules (fast, a few seconds)")
+        lines.append("  Method   : Quick test mode (colour rules), less accurate for roads")
     else:
         lines.append("  Method   : AI / LangSAM (accurate, takes a few minutes on this laptop)"
-                     + ("" if plan.method else "   - say 'fast' for the quick method"))
+                     + ("" if plan.method else "   - say 'fast' for a quick test"))
     if plan.pixel_size:
         lines.append(f"  Pixel    : {plan.pixel_size:g} m per pixel (areas in m2)")
     if plan.exclude_pools:

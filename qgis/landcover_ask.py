@@ -2,7 +2,7 @@
 QGIS Processing script: "Ask in plain English (AI Land Cover)"
 
 Type a request such as
-    find roads, trees and water, ignore swimming pools, fast
+    find roads, trees and water, ignore swimming pools
 and the tool works out the settings, runs the classification and loads the styled results.
 
 Add it in QGIS: Processing Toolbox > Python icon > Add Script to Toolbox... > pick this file.
@@ -19,9 +19,34 @@ from qgis.core import (
     QgsProcessingParameterFile,
     QgsProcessingParameterRasterLayer,
     QgsProcessingParameterString,
+    QgsSettings,
 )
 
-PROJECT_DIR = r"C:\Users\HP\Documents\qgis-ai-landcover"
+# QGIS copies this script into its own scripts folder, so the script can't know where the
+# project is. You choose the Project folder once in the form; QGIS remembers it here.
+SETTINGS_KEY = "ai_landcover/project_folder"
+NO_PROJECT = ("Project folder is missing or wrong. In the form, set 'Project folder' to the "
+              "qgis-ai-landcover folder (the one that contains classify.py). "
+              "You only need to do this once - QGIS remembers it.")
+
+
+def _is_project(folder):
+    return bool(folder) and os.path.isfile(os.path.join(folder, "classify.py"))
+
+
+def _saved_project():
+    """The remembered project folder, or "" if none was chosen yet (or it was moved)."""
+    saved = QgsSettings().value(SETTINGS_KEY, "", type=str)
+    if _is_project(saved):
+        return saved
+    here = os.path.dirname(os.path.dirname(os.path.abspath(globals().get("__file__", ""))))
+    return here if _is_project(here) else ""     # script opened directly from the project
+
+
+def _remember_project(folder):
+    folder = os.path.normpath(folder)
+    QgsSettings().setValue(SETTINGS_KEY, folder)
+    return folder
 
 
 def _helpers(project_dir):
@@ -54,11 +79,11 @@ class AILandCoverAsk(QgsProcessingAlgorithm):
         return ("Write what you want in normal words. Examples:\n"
                 "- find roads, trees and water\n"
                 "- how much forest is there? 0.5 m per pixel\n"
-                "- map buildings and grass, ignore swimming pools, fast\n"
+                "- map buildings and grass, ignore swimming pools\n"
                 "- detect \"solar panel\" and roads, more sensitive\n\n"
                 "The image is the layer you choose below, unless your sentence names a file "
-                "(e.g. 'in satellite.png on my desktop'). Words like fast/quick use the quick "
-                "colour method; otherwise the AI method is used (slow on a laptop without GPU).")
+                "(e.g. 'in satellite.png on my desktop'). It uses AI, which takes several "
+                "minutes on a laptop without an NVIDIA GPU.")
 
     def createInstance(self):
         return AILandCoverAsk()
@@ -66,22 +91,30 @@ class AILandCoverAsk(QgsProcessingAlgorithm):
     def initAlgorithm(self, config=None):
         self.addParameter(QgsProcessingParameterString(
             self.REQUEST, "What should I do? (plain English)", multiLine=True,
-            defaultValue="find roads, water and trees, fast"))
+            defaultValue="find roads, water and trees"))
         self.addParameter(QgsProcessingParameterRasterLayer(
             self.INPUT, "Image (used if your sentence doesn't name one)", optional=True))
-        p = QgsProcessingParameterFile(self.PROJECT, "Project folder (contains ask.py)",
-                                       behavior=QgsProcessingParameterFile.Folder, defaultValue=PROJECT_DIR)
-        p.setFlags(p.flags() | p.FlagAdvanced)
-        self.addParameter(p)
+        self.addParameter(QgsProcessingParameterFile(
+            self.PROJECT, "Project folder - the folder that contains classify.py (choose once, then remembered)",
+            behavior=QgsProcessingParameterFile.Folder, defaultValue=_saved_project() or None))
+
+    def checkParameterValues(self, parameters, context):
+        if not _is_project(self.parameterAsString(parameters, self.PROJECT, context)):
+            return False, NO_PROJECT
+        return super().checkParameterValues(parameters, context)
 
     def processAlgorithm(self, parameters, context, feedback):
-        project = self.parameterAsString(parameters, self.PROJECT, context) or PROJECT_DIR
+        project = self.parameterAsString(parameters, self.PROJECT, context)
+        if not _is_project(project):
+            raise QgsProcessingException(NO_PROJECT)
+        project = _remember_project(project)
         lp = _helpers(project)
         request = self.parameterAsString(parameters, self.REQUEST, context).strip()
         if not request:
             raise QgsProcessingException("Please type what you want to do.")
         layer = self.parameterAsRasterLayer(parameters, self.INPUT, context)
-        python = lp._python_from_config(project)
+        python = lp._python_exe(project)
+        lp._check_python(python)
         cmd = [python, "-u", "-W", "ignore", os.path.join(project, "ask.py"), "--no-qgis"]
         if layer is not None:
             cmd += ["--image", layer.source().split("|")[0]]

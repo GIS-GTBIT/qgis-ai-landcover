@@ -18,7 +18,7 @@ segment-anything==1.0
 # transformers 5.x BREAKS GroundingDINO ('BertModel' has no 'get_extended_attention_mask') - keep 4.x
 transformers==4.57.6
 tokenizers==0.22.2
-huggingface-hub==2.4.0
+huggingface-hub==0.36.2
 timm==1.0.31
 supervision==0.6.0
 

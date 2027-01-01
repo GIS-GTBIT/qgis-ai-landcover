@@ -5,7 +5,7 @@ Add it in QGIS:  Processing Toolbox > (Python icon) > Add Script to Toolbox... >
 It then appears under  Scripts > AI Land Cover > AI Land Cover Classification.
 
 This script does NOT run the AI inside QGIS. It starts classify.py with the separate
-Python environment that has PyTorch/LangSAM installed (path read from config.yaml),
+Python environment that has PyTorch/LangSAM installed (see _python_exe below),
 shows its messages in the log, and loads the styled results into the map.
 """
 import os
@@ -19,7 +19,6 @@ from qgis.core import (
     QgsProcessingContext,
     QgsProcessingException,
     QgsProcessingLayerPostProcessorInterface,
-    QgsProcessingParameterEnum,
     QgsProcessingParameterFile,
     QgsProcessingParameterFolderDestination,
     QgsProcessingParameterNumber,
@@ -27,23 +26,61 @@ from qgis.core import (
     QgsProcessingParameterString,
     QgsProcessingOutputRasterLayer,
     QgsProcessingOutputVectorLayer,
+    QgsSettings,
 )
 
-# Folder that contains classify.py and config.yaml.
-# (QGIS copies this script into its own scripts folder, so the location is written here.)
-PROJECT_DIR = r"C:\Users\HP\Documents\qgis-ai-landcover"
+# QGIS copies this script into its own scripts folder, so the script can't know where the
+# project is. You choose the Project folder once in the form; QGIS remembers it here.
+SETTINGS_KEY = "ai_landcover/project_folder"
+NO_PROJECT = ("Project folder is missing or wrong. In the form, set 'Project folder' to the "
+              "qgis-ai-landcover folder (the one that contains classify.py). "
+              "You only need to do this once - QGIS remembers it.")
 
 
-def _python_from_config(project_dir):
-    """Read python_exe from config.yaml (simple text search, no extra libraries needed)."""
+def _is_project(folder):
+    return bool(folder) and os.path.isfile(os.path.join(folder, "classify.py"))
+
+
+def _saved_project():
+    """The remembered project folder, or "" if none was chosen yet (or it was moved)."""
+    saved = QgsSettings().value(SETTINGS_KEY, "", type=str)
+    if _is_project(saved):
+        return saved
+    here = os.path.dirname(os.path.dirname(os.path.abspath(globals().get("__file__", ""))))
+    return here if _is_project(here) else ""     # script opened directly from the project
+
+
+def _remember_project(folder):
+    folder = os.path.normpath(folder)
+    QgsSettings().setValue(SETTINGS_KEY, folder)
+    return folder
+
+
+def _python_exe(project_dir):
+    """Find the AI Python, in the same order as _paths.bat: python_exe in config.yaml (if filled in),
+    then the folder written in local_path.txt, then the project folder.
+    (Simple text search, because QGIS's Python may not have a YAML library.)"""
     cfg = os.path.join(project_dir, "config.yaml")
     if os.path.exists(cfg):
         with open(cfg, encoding="utf-8") as f:
             for line in f:
                 m = re.match(r'\s*python_exe\s*:\s*["\']?([^"\'#]+?)["\']?\s*(#.*)?$', line)
-                if m:
+                if m and m.group(1).strip():
                     return m.group(1).strip()
-    return os.path.join(project_dir, "venv", "Scripts", "python.exe")
+    root = project_dir
+    local = os.path.join(project_dir, "local_path.txt")
+    if os.path.isfile(local):
+        with open(local, encoding="utf-8-sig", errors="replace") as f:
+            lines = [line.replace('"', "").strip() for line in f]
+        root = next((line for line in lines if line), project_dir)
+    return os.path.join(root, "venv", "Scripts", "python.exe")
+
+
+def _check_python(python):
+    if not os.path.isfile(python):
+        raise QgsProcessingException(
+            f"AI Python not found: {python}\nRun setup_env.bat in the project folder, or write the folder "
+            "of your AI install in local_path.txt (see README.md).")
 
 
 def _clean_env():
@@ -82,13 +119,11 @@ class _ApplyStyle(QgsProcessingLayerPostProcessorInterface):
 class AILandCoverClassification(QgsProcessingAlgorithm):
     INPUT = "INPUT"
     PROMPT = "PROMPT"
-    METHOD = "METHOD"
     PIXEL_SIZE = "PIXEL_SIZE"
     OUTPUT_FOLDER = "OUTPUT_FOLDER"
     PROJECT = "PROJECT"
     OUT_RASTER = "OUT_RASTER"
     OUT_VECTOR = "OUT_VECTOR"
-    METHODS = ["AI (LangSAM - text prompt, slow on CPU)", "Classic (colour rules - fast)"]
 
     def name(self):
         return "ailandcoverclassification"
@@ -105,8 +140,8 @@ class AILandCoverClassification(QgsProcessingAlgorithm):
     def shortHelpString(self):
         return ("Classifies an RGB satellite/drone image into the land-cover classes you type "
                 "(e.g. 'road, waterbody, forest').\n\n"
-                "AI method: LangSAM (GroundingDINO + Segment Anything) finds each class from its name.\n"
-                "Classic method: fast colour/texture rules (forest, grass, water, road, building, bare soil).\n\n"
+                "It uses AI: LangSAM (GroundingDINO + Segment Anything) finds each class from its name. "
+                "This takes several minutes on a computer without an NVIDIA GPU.\n\n"
                 "Outputs: classified GeoTIFF (0 = unclassified, 1.. = classes in prompt order), "
                 "polygon GeoPackage with class_name and area, preview PNG and area CSV.\n\n"
                 "Edit config.yaml in the project folder to change colours, AI thresholds and minimum areas.")
@@ -118,19 +153,23 @@ class AILandCoverClassification(QgsProcessingAlgorithm):
         self.addParameter(QgsProcessingParameterRasterLayer(self.INPUT, "Input image (JPG / PNG / TIF)"))
         self.addParameter(QgsProcessingParameterString(
             self.PROMPT, "Classes to find (comma separated)", defaultValue="road, waterbody, forest"))
-        self.addParameter(QgsProcessingParameterEnum(self.METHOD, "Method", options=self.METHODS, defaultValue=0))
         self.addParameter(QgsProcessingParameterNumber(
             self.PIXEL_SIZE, "Pixel size in metres (only for images WITHOUT georeference; 0 = unknown)",
             type=QgsProcessingParameterNumber.Double, defaultValue=0.0, minValue=0.0, optional=True))
+        project = _saved_project()
         self.addParameter(QgsProcessingParameterFolderDestination(
             self.OUTPUT_FOLDER, "Output folder (default: project outputs\\<image name>)",
-            defaultValue=os.path.join(PROJECT_DIR, "outputs")))
-        p = QgsProcessingParameterFile(self.PROJECT, "Project folder (contains classify.py)",
-                                       behavior=QgsProcessingParameterFile.Folder, defaultValue=PROJECT_DIR)
-        p.setFlags(p.flags() | p.FlagAdvanced)
-        self.addParameter(p)
+            defaultValue=os.path.join(project, "outputs") if project else None))
+        self.addParameter(QgsProcessingParameterFile(
+            self.PROJECT, "Project folder - the folder that contains classify.py (choose once, then remembered)",
+            behavior=QgsProcessingParameterFile.Folder, defaultValue=project or None))
         self.addOutput(QgsProcessingOutputRasterLayer(self.OUT_RASTER, "Classified raster"))
         self.addOutput(QgsProcessingOutputVectorLayer(self.OUT_VECTOR, "Land-cover polygons"))
+
+    def checkParameterValues(self, parameters, context):
+        if not _is_project(self.parameterAsString(parameters, self.PROJECT, context)):
+            return False, NO_PROJECT
+        return super().checkParameterValues(parameters, context)
 
     def processAlgorithm(self, parameters, context, feedback):
         layer = self.parameterAsRasterLayer(parameters, self.INPUT, context)
@@ -138,30 +177,30 @@ class AILandCoverClassification(QgsProcessingAlgorithm):
             raise QgsProcessingException("Please choose an input image.")
         image = layer.source().split("|")[0]
         prompt = self.parameterAsString(parameters, self.PROMPT, context).strip()
-        method = ["ai", "classic"][self.parameterAsEnum(parameters, self.METHOD, context)]
         pixel_size = self.parameterAsDouble(parameters, self.PIXEL_SIZE, context)
-        out_dir = self.parameterAsString(parameters, self.OUTPUT_FOLDER, context)
-        project = self.parameterAsString(parameters, self.PROJECT, context) or PROJECT_DIR
+        project = self.parameterAsString(parameters, self.PROJECT, context)
+        if not _is_project(project):
+            raise QgsProcessingException(NO_PROJECT)
+        project = _remember_project(project)
+        # Output folder left empty (QGIS calls that a "temporary" output) -> the project's outputs folder
+        if parameters.get(self.OUTPUT_FOLDER) in (None, "", QgsProcessing.TEMPORARY_OUTPUT):
+            out_dir = os.path.join(project, "outputs")
+        else:
+            out_dir = self.parameterAsString(parameters, self.OUTPUT_FOLDER, context)
         # Saving into the main "outputs" folder -> use a sub-folder named after the image
         if os.path.normcase(os.path.abspath(out_dir)) == os.path.normcase(os.path.join(project, "outputs")):
             out_dir = os.path.join(out_dir, os.path.basename(image).split(".")[0])
+        script = os.path.join(project, "classify.py")
+        python = _python_exe(project)
+        _check_python(python)
         os.makedirs(out_dir, exist_ok=True)
 
-        script = os.path.join(project, "classify.py")
-        python = _python_from_config(project)
-        if not os.path.exists(script):
-            raise QgsProcessingException(f"classify.py not found in {project}")
-        if not os.path.exists(python):
-            raise QgsProcessingException(
-                f"AI Python not found: {python}\nCheck 'python_exe' in {project}\\config.yaml")
-
         cmd = [python, "-u", "-W", "ignore", script, image, "--prompt", prompt,
-               "--method", method, "--out", out_dir]
+               "--method", "ai", "--out", out_dir]
         if pixel_size and pixel_size > 0:
             cmd += ["--pixel-size", str(pixel_size)]
         feedback.pushInfo("Running: " + " ".join(f'"{c}"' if " " in c else c for c in cmd))
-        if method == "ai":
-            feedback.pushInfo("The AI method can take several minutes on a computer without an NVIDIA GPU...")
+        feedback.pushInfo("This can take several minutes on a computer without an NVIDIA GPU...")
 
         env = _clean_env()
         env["HF_HUB_DISABLE_SYMLINKS_WARNING"] = "1"

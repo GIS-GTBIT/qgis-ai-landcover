@@ -1,0 +1,20 @@
+# Temporary Python files
+__pycache__/
+*.pyc
+
+# The AI install (several GB) - never goes into Git
+venv/
+.venv/
+models/
+uv-cache/
+# setup_env.bat puts its own Python here when it installs into the project folder
+/python/
+
+# This computer's own install folder
+local_path.txt
+
+# Zip copies of the project
+*.zip
+
+# New results. (The example results that were already saved in Git stay there.)
+outputs/*
