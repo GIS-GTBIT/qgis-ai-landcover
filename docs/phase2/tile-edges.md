@@ -362,3 +362,139 @@ are pixels. A dash means the class or the internal boundary was absent.
   on this version before evaluating a new algorithm against those scenes.
   Include a larger image where several overlap values move internal borders.
   Independent reference labels are still needed for accuracy.
+
+## Stage 6C
+
+### Choosing the spacing
+
+`tiling.spacing` defaults to `legacy` in the shipped YAML and when the key is
+absent. The original four positional arguments of `make_tiles` still work.
+The optional fifth argument accepts `legacy` or `even`. Invalid values fail
+before model loading. Both modes keep the same RGB inputs, AI prompts,
+thresholds, water rule, score merging and cleanup.
+
+The generator handles rows and columns independently. Clamp tile size S to
+at least 64 and overlap O to [0, floor(S/2)]. A dimension L at most S has
+one clipped window starting at zero. Otherwise set the maximum step to
+S − O and the span to L − S.
+
+- **Legacy** takes full steps from zero, then adds the last possible start.
+  The last move may be only a few pixels.
+- **Even** takes the smallest possible number of intervals
+  `n = ceil(span / (S − O))`. Origin i is `floor(i × span / n)` for
+  i from 0 through n. Integer division gives exact endpoints and avoids
+  accumulating rounding error. For the city width this gives two intervals
+  over 521 px and an interior origin at floor(521/2) = 260.
+
+Every step is the floor or ceiling of span/n. The smallest step is at
+least one because n never exceeds the positive integer span. The largest
+is at most S − O, preserving the minimum overlap. The last tile ends at L.
+Combining the ordered row and column lists covers the image without gaps,
+duplicates or out-of-bounds windows. Rows are visited top to bottom and
+columns left to right. Both algorithms use the same number of windows.
+
+### Geometry from known dimensions
+
+The following values come from the generator with 640 px tiles and 128 px
+requested overlap. The city and village rows require no image data.
+Combine every x with every y to obtain all top-left coordinates.
+
+| Scene and mode | x origins | x steps | x overlaps | y origins | y overlap | Tiles |
+|---|---|---|---|---|---:|---:|
+| City legacy | 0, 512, 521 | 512, 9 | 128, 631 | 0, 159 | 481 | 6 |
+| City even | 0, 260, 521 | 260, 261 | 380, 379 | 0, 159 | 481 | 6 |
+| Village legacy | 0, 512, 1016 | 512, 504 | 128, 136 | 0, 215 | 425 | 6 |
+| Village even | 0, 508, 1016 | 508, 508 | 132, 132 | 0, 215 | 425 | 6 |
+| sample.jpg.jpeg, both | 0, 384 | 384 | 256 | 0, 128 | 512 | 4 |
+| satellite.png, both | 0 | — | — | 0 | — | 1 |
+
+Repeated pixels are distinct positions covered by at least two windows.
+Extra visits count every visit after the first, per search phrase.
+Peak coverage is the maximum number of tiles visiting any one pixel.
+The runner counts interval endpoints on each axis and multiplies the
+single-coverage lengths to find the number of pixels visited just once.
+The following counts are equal between modes for these dimensions.
+
+| Scene | Repeated pixels | Extra visits | Peak coverage |
+|---|---:|---:|---:|
+| City | 761,961 | 1,529,961 | 6 |
+| Village | 817,320 | 1,041,720 | 4 |
+| sample.jpg.jpeg | 589,824 | 851,968 | 4 |
+| satellite.png | 0 | 0 | 1 |
+
+Even spacing redistributes work. It reduces the largest horizontal overlap
+in the city by 251 px while retaining all six windows. There is no reason
+to expect fewer detector calls from this change alone.
+
+### Reproduce in PowerShell
+
+```powershell
+$py = '.\venv\Scripts\python.exe'
+# Geometry only, no weights or JFIF files needed
+& $py tile_edge_experiments.py city --geometry
+& $py tile_edge_experiments.py village --geometry
+
+# Inspect a plan alongside the unchanged historical data
+& $py tile_edge_baseline.py city --spacing even
+
+# Ordinary one-run CLI override, separate output folders
+.\classify.bat samples\sample.jpg.jpeg --set "tiling.spacing=legacy" --out outputs\demo_legacy
+.\classify.bat samples\sample.jpg.jpeg --set "tiling.spacing=even" --out outputs\demo_even
+
+# Matched runs including the building class
+& $py tile_edge_experiments.py satellite --variants legacy even
+& $py tile_edge_experiments.py sample --variants legacy even
+
+# Once the original JFIFs are available
+& $py tile_edge_experiments.py city --original "$HOME\Downloads\gisImage.jfif" --variants legacy even
+& $py tile_edge_experiments.py village --original "$HOME\Downloads\plot_3782_plot_images_1.jfif" --variants legacy even
+```
+
+The baseline helper also forwards `--spacing` to fresh `--original` runs.
+Without `--original` its measurements always describe the old saved raster,
+regardless of which new layout is printed. Omitting `--variants` on the
+experiment runner retains the eight Stage 6B runs. Add `--plan` to inspect
+a pair before inference. The runner verifies the logged window, class and
+phrase for each AI call against the plan and keeps the Stage 6B output
+structure. The JSON and comparison CSV include per-axis origins, actual
+overlaps, minimum and maximum step, and coverage statistics. A single
+window on an axis has no step or internal boundary there.
+
+### Validation on 2 January 2027
+
+The eight-step self-check passed, including 16 language, 8 post-processing,
+6 experiment and 7 tiling tests, plus the Classic export check. Simulating
+each new suite failing in the batch logic produced exit code 1. A separate
+axis sweep checked 65,536 combinations of lengths 1–4096, four tile sizes
+and four overlaps. Both baseline-helper plans matched the corresponding
+experiment layouts for the city and village. Automated tests use no weights.
+
+Four fresh AI runs used HEAD `5a9a61965e1205faa3f0b2573232ffc22e640826`
+plus local Stage 6C changes. Each pair matched on input SHA-256 (same files
+as Stage 6B), working source hashes, class IDs, model cache revisions,
+hardware and every setting except spacing. The AI used GroundingDINO
+Swin-B and SAM 2 Hiera Tiny on the Intel i3-1215U CPU with cached weights.
+The class order was road, waterbody, forest, building. The runner checked
+each logged window against the planned grid.
+
+| Sample | Spacing | Seconds | Tiles | Seam H/V (px) | Largest building (px) |
+|---|---|---:|---:|---|---:|
+| satellite.png | legacy | 135.597 | 1 | — | 0 |
+| satellite.png | even | 132.430 | 1 | — | 0 |
+| sample.jpg.jpeg | legacy | 329.441 | 4 | 2 / 24 | 19,719 |
+| sample.jpg.jpeg | even | 338.535 | 4 | 2 / 24 | 19,719 |
+
+Local series under `outputs/phase2/experiments/` are
+`20270101T214206963962Z/satellite` and `20270101T214638152728Z/sample`.
+Each pair had zero differing raster pixels. This is a compatibility check.
+Neither sample has an interior tile origin that can move. Each timing is
+a single process run including startup and exports, with other local work
+during testing. These timings establish no speed advantage. The seam
+measurements cannot establish accuracy.
+
+**Pending** — Both original JFIFs are still unavailable. Only their grid
+geometry has been evaluated in 6C. Compare both modes on those images,
+check new and old boundary locations against the photos, and review lost
+objects and merged buildings. Keep legacy as the default. The comparison
+tools and regression suite are ready for Stage 6D work. Full-image inference
+and edge reconciliation remain outside this stage.

@@ -121,11 +121,11 @@ def _segment_tile(model, tile_rgb: np.ndarray, cls: ClassInfo, phrase: str,
 def classify_ai(rgb: np.ndarray, classes: list[ClassInfo], cfg: dict, tile_cfg: dict,
                 log=print, progress=lambda f: None) -> dict[int, np.ndarray]:
     ai = cfg.get("ai", {})
-    model = load_model(ai.get("sam_model", "sam2-hiera-tiny"), log=log)
-
     H, W = rgb.shape[:2]
-    tiles = make_tiles(H, W, tile_cfg.get("tile_size", 1024), tile_cfg.get("overlap", 128))
-    log(f"  Image split into {len(tiles)} tile(s) of up to {tile_cfg.get('tile_size', 1024)} px.")
+    tiles = make_tiles(H, W, **tile_cfg)
+    model = load_model(ai.get("sam_model", "sam2-hiera-tiny"), log=log)
+    log(f"  Image split into {len(tiles)} tile(s) of up to {tile_cfg.get('tile_size', 1024)} px."
+        f" Spacing: {tile_cfg.get('spacing', 'legacy')}.")
     scores = {c.id: np.zeros((H, W), np.float32) for c in classes}
     found = {c.id: 0 for c in classes}
     steps, done = len(tiles) * sum(len(c.ai_prompts) for c in classes), 0

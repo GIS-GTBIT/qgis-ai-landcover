@@ -20,10 +20,10 @@ in a satellite or drone image, and measure it, inside QGIS.
 
 ## In progress
 
-- Phase 2, Feature 6, branch `feature-tile-edges`. [Stage 6B experiments](phase2/tile-edges.md#stage-6b--ai-configuration-experiments)
-  completed 16 AI runs on the two repository samples. Keep existing defaults. The stricter box
-  limit cut through woodland and left building pixels unchanged. Overlap never moved the sample
-  windows. City and village runs still need `gisImage.jfif` and `plot_3782_plot_images_1.jfif`.
+- Phase 2, Feature 6, branch `feature-tile-edges`. [Stage 6C](phase2/tile-edges.md#stage-6c)
+  adds optional even tile spacing. Legacy stays the default. City and village geometry checks
+  pass, but the original images are missing. Neither repository sample changes grid between modes.
+  The 16 Stage 6B experiments are documented separately in the same guide.
 - Still to check by hand: both tools inside the real QGIS window (`TESTING.md`, Part E).
   They were only tested with QGIS's own Python, without the window.
 
@@ -49,7 +49,7 @@ Good to know:
 
 ## Next steps
 
-1. Obtain both originals and run the [Stage 6B comparisons](phase2/tile-edges.md) on the current tiler.
+1. Obtain `gisImage.jfif` and `plot_3782_plot_images_1.jfif` and run the [paired experiments](phase2/tile-edges.md#stage-6c).
    Preserve the logs and maps before changing how tiles are generated or combined.
 2. Review seams and merged buildings against those baselines. Check the two QGIS tools separately.
 3. Future options include hand labels for accuracy and georeferenced imagery for measured areas.

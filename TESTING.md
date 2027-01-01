@@ -9,7 +9,8 @@ Total time: about 30 minutes (most of it is waiting for the AI method).
 
 1. Open your project folder (`qgis-ai-landcover`) in File Explorer.
 2. Double-click **`self_check.bat`**.
-3. ✅ You should see six numbered steps with `OK`, `16 passed, 0 failed`, `8 passed, 0 failed`, an area table, and at the end
+3. ✅ You should see eight numbered steps with `16 passed, 0 failed`, `8 passed, 0 failed`,
+   `Ran 6 tests` and `Ran 7 tests` (each followed by `OK`), an area table, and at the end
    **ALL CHECKS PASSED**. Press any key to close.
 
 If something says `FAIL`, stop here and look at the Troubleshooting table at the bottom.
@@ -47,6 +48,30 @@ wooded area green.
 .\classify.bat samples\sample.jpg.jpeg --prompt "forest" --method classic --pixel-size 0.5 --out outputs\test_m2
 ```
 ✅ The table now has **Area m2** and **Hectares** columns (forest ≈ 78,600 m² ≈ 7.9 ha).
+
+---
+
+### C4. Optional tile spacing checks (PowerShell)
+
+Open PowerShell at the repository root. These commands use no AI weights.
+
+```powershell
+$py = '.\venv\Scripts\python.exe'
+& $py tests/test_tile_edge_experiments.py
+& $py tests/test_tiling.py
+& $py tile_edge_experiments.py city --geometry
+& $py tile_edge_experiments.py village --geometry
+```
+
+Expect six experiment tests and seven tiling tests to pass. The geometry
+commands use only the recorded dimensions. Both cases should produce six
+windows per mode. City x origins change from [0, 512, 521] to [0, 260, 521].
+Village x origins change from [0, 512, 1016] to [0, 508, 1016].
+
+For a slower AI check, use the [Stage 6C procedure](docs/phase2/tile-edges.md#stage-6c).
+The classifier accepts `--set "tiling.spacing=even"` for one run. The default
+is `legacy`. The two sample images have identical windows under both modes,
+so also check geometry on the city and village dimensions.
 
 ---
 

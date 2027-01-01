@@ -40,6 +40,7 @@ ai:
 # Big images are cut into tiles so the computer doesn't run out of memory
 # ---------------------------------------------------------------------
 tiling:
+  spacing: legacy     # legacy keeps old tile origins. even balances the gaps between origins.
   tile_size: 640      # pixels (width and height of one tile). Smaller = AI sees small
                       # things better, but slower. Use 1024 for a quick rough result.
   overlap: 128        # pixels shared between neighbouring tiles

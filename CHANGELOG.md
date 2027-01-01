@@ -2,6 +2,18 @@
 
 Newest first. Each entry says what changed, why, which files, and what is next.
 
+## 2027-01-02 - Phase 2, Feature 6, Stage 6C tile spacing
+
+- Added opt-in `even` spacing to distribute overlap more uniformly. Kept `legacy` as the default
+  in `config.yaml`, `landcover/tiling.py` and the AI path in `landcover/ai_segment.py`.
+- Updated `tile_edge_baseline.py` and `tile_edge_experiments.py` to reproduce layouts, measure
+  repeated coverage and check the classifier's actual windows against each experiment plan.
+- Added `tests/test_tiling.py`, expanded `tests/test_tile_edge_experiments.py` and integrated
+  both suites in `self_check.bat`. Updated `TESTING.md`, `docs/STATUS.md` and
+  [the experiment guide](docs/phase2/tile-edges.md#stage-6c).
+- Next, compare both modes on the missing original city and village images before considering
+  a default change.
+
 ## 2027-01-02 - Phase 2, Feature 6, Stage 6B configuration experiments
 
 - Added `tile_edge_experiments.py`, reused `tile_edge_baseline.py` for boundary measurements

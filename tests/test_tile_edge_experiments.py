@@ -1,4 +1,4 @@
-﻿"""Offline Stage 6B checks. No model downloads."""
+﻿"""Offline Stage 6B and 6C checks. No model downloads."""
 import os
 import sys
 import unittest
@@ -21,7 +21,7 @@ class Experiments(unittest.TestCase):
         self.assertEqual(plan("sample", "default", 1024, 768)["prompt"], load_config()["default_prompt"])
         self.assertIn("building", base["prompt"])
         for variant, override in VARIANTS.items():
-            if not override:
+            if not override or variant == "legacy":
                 continue
             with self.subTest(variant=variant):
                 run = plan("sample", variant, 1024, 768)
@@ -37,6 +37,44 @@ class Experiments(unittest.TestCase):
                     self.assertEqual(run["tiles"], base["tiles"])
         self.assertEqual(plan("sample", "B", 1024, 768)["tile_count"], 1)
         self.assertEqual(plan("village", "C", 1656, 855)["classes"][-1]["ai_prompts"], ["house roof"])
+
+    def test_spacing_pair_and_repeated_pixels(self):
+        for case, w, h in (("city", 1161, 799), ("village", 1656, 855),
+                           ("sample", 1024, 768), ("satellite", 515, 313)):
+            legacy = plan(case, "legacy", w, h)
+            even = plan(case, "even", w, h)
+            self.assertEqual(legacy["classes"], even["classes"])
+            for record in (legacy, even):
+                self.assertEqual(record["config"]["tiling"].pop("spacing"), record["variant"])
+                counts = np.zeros((h, w), dtype=np.uint8)
+                for tile in record["tiles"]:
+                    y, x = tile["row"], tile["col"]
+                    counts[y:y+tile["height"], x:x+tile["width"]] += 1
+                geometry = record["geometry"]
+                self.assertEqual(geometry["repeated_pixels"], np.count_nonzero(counts > 1))
+                self.assertEqual(geometry["extra_visits"], int(counts.sum()) - w*h)
+                self.assertEqual(geometry["peak_coverage"], int(counts.max()))
+            self.assertEqual(legacy["config"], even["config"])
+            self.assertEqual(legacy["tiles"] == even["tiles"], case in ("sample", "satellite"))
+        self.assertEqual(plan("city", "even", 1161, 799)["geometry"]["x"]["overlaps"], [380, 379])
+
+    def test_ai_uses_selected_windows(self):
+        import json
+        from landcover.settings import apply_overrides
+
+        rgb = np.zeros((799, 1161, 3), dtype=np.uint8)
+        cfg = load_config()
+        classes = build_classes(["building"], cfg)
+        with patch.dict(os.environ, LANDCOVER_BOX_LOG="1"), \
+             patch.object(ai_segment, "load_model"), \
+             patch.object(ai_segment, "_segment_tile", return_value=(np.zeros((640, 640)), 0, 0, 0)):
+            for mode in ("legacy", "even"):
+                expected = plan("city", mode, 1161, 799)
+                apply_overrides(cfg, [expected["override"]])
+                logs = []
+                ai_segment.classify_ai(rgb, classes, cfg, cfg["tiling"], log=logs.append)
+                windows = [json.loads(s[6:])["window"] for s in logs if s.startswith("BOXES ")]
+                self.assertEqual(windows, expected["tiles"])
 
     def test_seams(self):
         labels = np.zeros((768, 1024), dtype=np.uint8)

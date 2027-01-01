@@ -85,9 +85,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("case", choices=CASES)
     parser.add_argument("--original", type=Path, help="Run AI on this original instead of inspecting saved results")
+    parser.add_argument("--spacing", choices=("legacy", "even"), help="Override tiling.spacing for this run")
     args = parser.parse_args()
     stem, width, height, prompt = CASES[args.case]
     cfg = load_config()
+    if args.spacing:
+        cfg["tiling"]["spacing"] = args.spacing
     tiles = make_tiles(height, width, **cfg["tiling"])
     plan = dict(case=args.case, width=width, height=height, prompt=prompt,
                 tiling=cfg["tiling"], tile_count=len(tiles), tiles=[vars(t) for t in tiles])
@@ -110,6 +113,8 @@ def main():
     folder = OUTPUTS / "phase2" / "tile-edges" / stamp / args.case
     command = [sys.executable, "classify.py", str(image), "--method", "ai",
                "--prompt", prompt, "--out", str(folder)]
+    if args.spacing:
+        command.extend(["--set", f"tiling.spacing={args.spacing}"])
     record = dict(**plan, git_sha=git("rev-parse", "HEAD"),
                   pipeline_changes=git("status", "--short", "--", "classify.py", "config.yaml", "landcover"),
                   image=image.name, image_sha256=digest(image), config=cfg,
