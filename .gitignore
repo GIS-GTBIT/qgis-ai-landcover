@@ -5,6 +5,7 @@ __pycache__/
 # The AI install (several GB) - never goes into Git
 venv/
 .venv/
+venv_backup/
 models/
 uv-cache/
 # setup_env.bat puts its own Python here when it installs into the project folder
