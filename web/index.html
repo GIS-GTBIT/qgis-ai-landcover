@@ -58,13 +58,20 @@
   <div class="cards">
     <section class="card">
       <h2 data-t="c1"></h2>
-      <fieldset disabled>
+      <div id="form">
         <div class="cls" id="cls"></div>
-        <label class="opt"><input type="radio" name="me" checked><b data-t="ai"></b></label>
-        <label class="opt"><input type="radio" name="me"><span><b data-t="quick"></b><br><span class="sm mut" data-t="quickS"></span></span></label>
-      </fieldset>
-      <div class="note w" data-t="part2"></div>
-      <div class="end"><button class="btn p" disabled data-t="start"></button></div>
+        <label class="sm other"><span data-t="other"></span> <input id="oth" size="24" maxlength="300" placeholder="solar panel"></label>
+        <label class="opt"><input type="radio" name="me" value="ai" checked><span><b data-t="ai"></b><br><span class="sm mut" id="eta"></span></span></label>
+        <label class="opt"><input type="radio" name="me" value="quick" id="quick"><span><b data-t="quick"></b><br><span class="sm mut" data-t="quickS"></span></span></label>
+      </div>
+      <div id="run" hidden>
+        <p id="runT" role="status"></p>
+        <div class="prog" id="prog" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-labelledby="runT"><i></i></div>
+        <p class="sm mut" data-t="runS"></p>
+      </div>
+      <div class="note w" id="moved" data-t="moved" hidden></div>
+      <div class="note e" id="runErr" role="alert" hidden></div>
+      <div class="end"><button class="btn p" id="go"></button><button class="btn" id="seeR" hidden data-t="seeR"></button></div>
     </section>
     <section class="card">
       <h2 data-t="c2"></h2>
@@ -74,6 +81,14 @@
       <div class="end"><button class="btn p" id="save"></button><button class="btn" id="fold" hidden data-t="folder"></button></div>
     </section>
   </div>
+</main>
+
+<main id="m4" hidden>
+  <div class="bar"><h1 data-t="resMap"></h1><label for="co" data-t="colour"></label><input type="range" id="co" min="0" max="100" value="55"></div>
+  <div class="tot" id="tot"></div>
+  <div class="view" id="vR"></div>
+  <div class="note w sm" id="warn"></div>
+  <p class="sm mut" data-t="part3"></p>
 </main>
 
 <footer><div class="msg" id="msg" role="status"></div><div class="acts" id="acts"></div></footer>

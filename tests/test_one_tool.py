@@ -1,4 +1,5 @@
-"""Checks the One Tool window: its logic and its private server (temporary folders, no AI, no internet).
+"""Checks the One Tool window: its logic and its private server (temporary folders, no internet).
+Land cover is tested with the real quick test, and with a pretend classify.py for the AI.
 
 Run:  <AI Python> tests\\test_one_tool.py
 """
@@ -7,6 +8,7 @@ import http.client
 import io
 import json
 import shutil
+import subprocess
 import sys
 import tempfile
 import threading
@@ -113,6 +115,46 @@ def server(samples=False):
         finally:
             srv.shutdown()
             srv.server_close()
+
+
+def ready(work, tilt=0, photo=CAMPUS):
+    """A photo with a confirmed location. tilt turns the campus photo on the ground."""
+    photo = upload(work, photo)
+    if photo.file.name.startswith("campus"):
+        pixels, place_ = np.array(CAMPUS_POINTS)[:, :2], np.array(CAMPUS_POINTS)[:, 2:]
+        epsg, _, fit = georef.locate(pixels, place_, 1024, 1024)
+        x, y = fit * (512, 512)
+        photo.set_points(rows(epsg, Affine.translation(x, y) * Affine.rotation(tilt) * Affine.translation(-x, -y) * fit, pixels))
+    else:
+        photo.set_points(rows(*place(28.6139, 77.2090)))
+    photo.confirm()
+    return photo
+
+
+def finish(run, seconds=90):
+    """Wait for a land-cover run -> (the photo as it is on the disk now, its status)."""
+    run._thread.join(seconds)
+    info = json.loads((run.photo.folder / "location.json").read_text(encoding="utf-8"))
+    return onetool.Photo(run.photo.folder, info), run.status()
+
+
+@contextlib.contextmanager
+def pretend_ai(folder, script):
+    """Use a small script in place of classify.py, for things that are slow or rare with the real AI."""
+    file = folder / "pretend.py"
+    file.write_text("import os, sys, time\nsys.stdout.reconfigure(line_buffering=True)\n" + script, encoding="utf-8")
+    real, onetool.CLASSIFY = onetool.CLASSIFY, file
+    try:
+        yield
+    finally:
+        onetool.CLASSIFY = real
+
+
+def processes_with(text):
+    """Process ids whose command line contains this text (other than the question itself)."""
+    ask = ("Get-CimInstance Win32_Process | Where-Object { $_.Name -like 'python*' -and $_.CommandLine -like '*%s*' }"
+           " | ForEach-Object { $_.ProcessId }" % text)
+    return subprocess.run(["powershell", "-NoProfile", "-Command", ask], capture_output=True, text=True).stdout.split()
 
 
 # ------------------------------------------------------------------ the tests
@@ -394,6 +436,198 @@ def test_stops_after_the_window():
         return open_ok and not waiting.is_alive() and srv.windows == 0
 
 
+def test_land_cover_campus():
+    """The numbers of the specification (page 10), flat and with the photo turned by 20 degrees."""
+    good, before = True, onetool.file_hash(CAMPUS)
+    for tilt in (0, 20):
+        with workspace() as (work, _):
+            run = onetool.LandCoverRun(ready(work, tilt), ["forest", "waterbody", "road"], "solar panel", quick=True)
+            photo, status = finish(run)
+            found = photo.result()
+            ha = {c["name"]: round(c["ha"], 2) for c in found["classes"]}
+            corners = np.array([xy for s in found["shapes"] for p in s["rings"] for r in p for xy in r])
+            with rasterio.open(photo.work_file) as d:
+                same = np.array_equal(d.read().transpose(1, 2, 0), photo.pixels()[0])
+                turned = round(float(np.degrees(np.arctan2(d.transform.d, d.transform.a))))
+            with open(next((photo.folder / "result").glob("*_areas.csv")), encoding="utf-8") as f:
+                table = {line.split(",")[1]: float(line.split(",")[4]) for line in f.read().splitlines()[1:]}
+            order = "1=road, 2=waterbody, 3=forest " in photo.log_file.read_text(encoding="utf-8")
+            print(f"     {tilt:2} degrees: {ha}, {len(found['shapes'])} shapes, area table {table['forest']} ha forest")
+            good &= (status["state"] == "done" and status["percent"] == 100 and ha == {"road": .87, "waterbody": .01, "forest": 17.12}
+                     and len(found["shapes"]) == 101 and round(table["forest"], 2) == 17.12 and same and abs(turned - tilt) <= 1
+                     and order and corners.min() == 0 and corners.max() == 1024 and found["quick"]
+                     and not (photo.folder / "result_unfinished").exists() and onetool.file_hash(photo.file) == before)
+    return good
+
+
+def test_result_belongs_to_its_location():
+    with workspace() as (work, folder):
+        photo = ready(work, photo=made_up(folder, "मेरी फोटो (1).jpg"))
+        points = photo.points().tolist()
+        early = photo.result_state() is None and problem(photo.result) == "noResult"
+        photo, _ = finish(onetool.LandCoverRun(photo, ["forest", "grass"], quick=True))
+        fine = photo.result_state() == "ok" and len(photo.result()["shapes"]) > 0
+        moved = [[x, y, lat + 0.0001, lon] for x, y, lat, lon in points]
+        photo.set_points(moved)
+        photo.confirm()
+        old = photo.result_state() == "moved" and problem(photo.result) == "noResult"
+        photo.set_points(points)
+        photo.confirm()
+        return early and fine and old and photo.result_state() == "ok"
+
+
+def test_land_cover_of_geotiffs():
+    """A GeoTIFF with its own location, tilted, in lat/lon and with blank edges. The shapes must fit the photo."""
+    good = True
+    epsg, t = place(28.6139, 77.2090, tilt=25)
+    degrees = Affine(5e-6, 0, 77.2090, 0, -5e-6, 28.6139)
+    for name, crs, to_map, blank in (("tilted", epsg, t, False), ("lat/lon", 4326, degrees, False), ("blank edges", epsg, t, True)):
+        with workspace() as (work, folder):
+            pixels = np.asarray(Image.open(made_up(folder)).convert("RGB"))
+            with rasterio.Env(GDAL_TIFF_INTERNAL_MASK=True), rasterio.open(
+                    folder / "known.tif", "w", driver="GTiff", width=W, height=H, count=3, dtype="uint8", crs=f"EPSG:{crs}", transform=to_map) as d:
+                d.write(pixels.transpose(2, 0, 1))
+                if blank:
+                    d.write_mask(np.pad(np.full((H, W - 20), 255, np.uint8), ((0, 0), (20, 0))))
+            photo = upload(work, folder / "known.tif")
+            photo.confirm()
+            photo, status = finish(onetool.LandCoverRun(photo, ["forest"], quick=True))
+            found = photo.result()
+            xy = np.array([p for s in found["shapes"] for part in s["rings"] for p in part[0]])
+            box = [*xy.min(axis=0), *xy.max(axis=0)]
+            with rasterio.open(next((photo.folder / "result").glob("*_classified.tif"))) as d:
+                r, c = np.nonzero(d.read(1))                    # what classify.py found, pixel by pixel
+            # one pixel is 0.5 x 0.5 m, or 5e-6 degrees of latitude (0.554 m) x longitude (0.489 m)
+            ha = len(r) * (0.25 if crs == epsg else 0.554 * 0.489) / 10000
+            ok = (status["state"] == "done" and np.allclose(box, (c.min(), r.min(), c.max() + 1, r.max() + 1))
+                  and abs(found["classes"][0]["ha"] / ha - 1) < 0.01 and ha > 0.1 and found["edges"] == blank)
+            print(f"     {'ok  ' if ok else 'BAD '}{name}: {found['classes'][0]['ha']:.3f} ha, from the pixels {ha:.3f} ha")
+            good &= ok
+    return good
+
+
+def test_result_is_never_lost():
+    """Windows may refuse to rename the new folder (a virus scanner has it open): then it is used where it is."""
+    with workspace() as (work, folder):
+        photo = ready(work, photo=made_up(folder))
+        real, wait = onetool.os.replace, onetool.time.sleep
+
+        def refuse(a, b):
+            if Path(a).name == "result_unfinished":
+                raise PermissionError("in use")
+            real(a, b)
+        onetool.os.replace, onetool.time.sleep = refuse, lambda s: None
+        try:
+            photo, status = finish(onetool.LandCoverRun(photo, ["forest"], quick=True))
+        finally:
+            onetool.os.replace, onetool.time.sleep = real, wait
+        kept = status["state"] == "done" and len(photo.result()["shapes"]) > 0
+        photo, _ = finish(onetool.LandCoverRun(photo, ["forest"], quick=True))
+        return kept and photo.result_shapes().parent.name == "result" and photo.result_state() == "ok"
+
+
+def test_result_open_in_qgis():
+    with workspace() as (work, folder):
+        photo, _ = finish(onetool.LandCoverRun(ready(work, photo=made_up(folder)), ["forest"], quick=True))
+        old = photo.result_shapes()
+        before = onetool.file_hash(old)
+        with open(old, "rb"):                                   # as if QGIS has the layer open
+            photo, status = finish(onetool.LandCoverRun(photo, ["forest", "road"], quick=True))
+        return (status["state"] == "done" and photo.result_shapes().parent.name == "result_2" and photo.result_state() == "ok"
+                and onetool.file_hash(old) == before)
+
+
+def test_nothing_found():
+    with workspace() as (work, folder):
+        Image.new("RGB", (W, H), (255, 255, 255)).save(folder / "white.png")
+        photo, status = finish(onetool.LandCoverRun(ready(work, photo=folder / "white.png"), ["forest", "waterbody"], quick=True))
+        found = photo.result()
+        return status["state"] == "done" and found["classes"] == found["shapes"] == []
+
+
+def test_stop_ends_the_process():
+    with workspace() as (work, folder):
+        photo = ready(work, photo=made_up(folder, "stop_test.jpg"))
+        run = onetool.LandCoverRun(photo, ["forest"])           # the real AI: it needs much longer than this test
+        mark, end = folder.name, time.monotonic() + 15
+        while not processes_with(mark) and time.monotonic() < end:
+            time.sleep(0.2)
+        before, begin = processes_with(mark), time.monotonic()
+        run.stop()
+        took, after = time.monotonic() - begin, processes_with(mark)
+        photo, status = finish(run)
+        print(f"     {len(before)} process(es) before Stop, {len(after)} after it, {took:.1f} s")
+        return (len(before) > 0 and not after and status["state"] == "stopped" and len(photo.points()) == 6
+                and photo.info["confirmed"] and not (photo.folder / "result_unfinished").exists())
+
+
+def test_failed_run():
+    """Each reason gives its own message. Points, location and the old result stay."""
+    with workspace() as (work, folder):
+        photo, _ = finish(onetool.LandCoverRun(ready(work, photo=made_up(folder)), ["forest"], quick=True))
+        points, codes, tries = photo.points().tolist(), [], []
+        for error in ("huggingface_hub.errors.LocalEntryNotFoundError: no files", "RuntimeError: not enough memory", "ValueError: हो"):
+            script = f"print('offline', os.environ.get('HF_HUB_OFFLINE'))\nprint('PROGRESS 5')\nprint({error!r})\nsys.exit(1)"
+            with pretend_ai(folder, script):
+                photo, status = finish(onetool.LandCoverRun(photo, ["forest"]))
+            codes.append(status["error"])
+            tries.append(photo.log_file.read_text(encoding="utf-8").count("offline"))
+            assert status["state"] == "failed" and status["text"].endswith("land_cover_log.txt")
+        print(f"     messages: {codes}, number of tries: {tries}")
+        return (codes == ["noModel", "noMemory", "runFailed"] and tries == [2, 1, 1] and photo.points().tolist() == points
+                and photo.info["confirmed"] and photo.result_state() == "ok")
+
+
+def test_ai_progress():
+    """The bar and the text follow what classify.py prints, and the AI is first tried without internet."""
+    script = """
+print('  Loading LangSAM'); print('PROGRESS 5'); time.sleep(.6)
+print('  Image split into 2 tile(s) of up to 640 px.')
+for i, what in enumerate(['road', 'waterbody', 'waterbody', 'solar panel'] * 2, 1):
+    time.sleep(.3); print(f"  tile 1/2  {what}  'x'  objects=1"); print('PROGRESS', 5 + 10 * i)
+print(); print('Cleaning up (smoothing)'); time.sleep(.6)
+print('arguments', sys.argv[2:], os.environ.get('HF_HUB_OFFLINE')); sys.exit(1)
+"""
+    with workspace() as (work, folder), pretend_ai(folder, script):
+        run = onetool.LandCoverRun(ready(work, photo=made_up(folder)), ["waterbody", "road", "nonsense"], " Solar  Panel, road,")
+        seen = []
+        while run.state == "running":
+            now = run.status()
+            step = (now["stage"], now["what"] if now["stage"] == "search" else "", now["percent"])
+            seen += [step] if not seen or step != seen[-1] else []
+            time.sleep(0.05)
+        said = run.photo.log_file.read_text(encoding="utf-8")
+    texts = list(dict.fromkeys((stage, what) for stage, what, _ in seen))
+    percents = [p for *_, p in seen]
+    print(f"     {texts}")
+    return (texts == [("load", ""), ("search", "road"), ("search", "waterbody"), ("search", "solar panel"), ("clean", "")]
+            and percents == sorted(percents) and "'--prompt=road, waterbody, solar panel', '--method', 'ai'" in said
+            and said.rstrip().endswith("] 1"))
+
+
+def test_land_cover_through_the_server():
+    with server() as (ask, srv, folder):
+        photo = ready(srv.workspace, photo=made_up(folder))
+        me = {"id": photo.folder.name}
+        none = ask("POST", "/api/run", {**me, "classes": ["nonsense"], "other": "solar panel", "quick": True})[1]["error"]
+        idle = ask("GET", "/api/run")[1]
+        with pretend_ai(folder, "print('PROGRESS 5'); time.sleep(60)"):
+            started = ask("POST", "/api/run", {**me, "classes": ["forest"]})[1]
+            busy = ask("POST", "/api/run", {**me, "classes": ["forest"]})[1]["error"]
+            saved = ask("POST", "/api/save", me)[0] == 200              # the other task stays possible
+            after_reload = ask("GET", "/api/start")[1]["run"]["state"]
+            stopped = ask("POST", "/api/stop", {})[1]["state"]
+        ask("POST", "/api/run", {**me, "classes": ["forest", "road"], "quick": True})
+        srv.run._thread.join(60)
+        done = ask("GET", "/api/run")[1]
+        result = ask("GET", "/api/result?id=" + me["id"])
+        confirmed = ask("POST", "/api/confirm", me)[1]
+        again = ask("POST", "/api/open", me)[1]
+    return (none == "pickOne" and idle is None and started["state"] == after_reload == "running" and busy == "busy" and saved
+            and stopped == "stopped" and done["state"] == "done" and result[0] == 200 and result[1]["shapes"]
+            and confirmed == {"result": "ok"} and again["result"] == "ok" and again["saved"] and again["tiles"] == 1)
+
+
 TESTS = [
     ("campus photo: EPSG:32610, 0.04 m, original unchanged", test_campus),
     ("a wrong point 5 is marked, over 10 m needs a yes", test_wrong_point_is_marked),
@@ -411,6 +645,16 @@ TESTS = [
     ("language and map choice are remembered", test_settings),
     ("place search: own name, 1 per second, clear messages", test_place_search),
     ("the server stops after the window is closed", test_stops_after_the_window),
+    ("land cover: 17.12, 0.87, 0.01 ha, 101 shapes, also turned by 20 degrees", test_land_cover_campus),
+    ("a result counts only for the location it was made with", test_result_belongs_to_its_location),
+    ("land cover of GeoTIFFs: tilted, lat/lon, blank edges", test_land_cover_of_geotiffs),
+    ("a finished result is never lost", test_result_is_never_lost),
+    ("a result that is open in QGIS is not lost", test_result_open_in_qgis),
+    ("nothing found gives an empty result", test_nothing_found),
+    ("Stop really ends the AI", test_stop_ends_the_process),
+    ("a failed run keeps the points and says why", test_failed_run),
+    ("the progress bar follows the AI", test_ai_progress),
+    ("land cover through the server", test_land_cover_through_the_server),
 ]
 
 

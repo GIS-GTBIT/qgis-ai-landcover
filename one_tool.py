@@ -12,6 +12,7 @@ import json
 import os
 import secrets
 import select
+import shutil
 import subprocess
 import sys
 import threading
@@ -32,8 +33,8 @@ try:
 except Exception:
     pass
 
-from landcover.onetool import Problem, Workspace, shown  # noqa: E402
-from landcover.settings import load_config  # noqa: E402
+from landcover.onetool import LandCoverRun, Problem, Workspace, shown  # noqa: E402
+from landcover.settings import build_classes, load_config  # noqa: E402
 
 WEB = PROJECT_DIR / "web"
 PAGES = {       # the only files the server gives out
@@ -69,6 +70,8 @@ class Server(ThreadingHTTPServer):
         self.search_lock, self.last_search = threading.Lock(), 0.0
         self.window_lock = threading.Lock()
         self.windows, self.was_open, self.last_seen = 0, False, time.monotonic()
+        self.run: LandCoverRun | None = None    # the land-cover run, or the last one
+        self.gpu = False
 
     def log_error_text(self, text: str) -> None:
         with open(self.workspace.base / "one_tool_log.txt", "a", encoding="utf-8") as f:
@@ -91,6 +94,14 @@ class Server(ThreadingHTTPServer):
             raise Problem("notFound")
         south, north, west, east = (float(v) for v in found[0]["boundingbox"])
         return {"bounds": [[south, west], [north, east]], "name": found[0].get("display_name", "")}
+
+
+def nvidia_gpu() -> bool:
+    """Can the AI use an NVIDIA GPU? Asked in another process, because loading the AI library is heavy."""
+    if not shutil.which("nvidia-smi"):
+        return False
+    test = "import sys, classify; sys.exit(0 if classify.gpu_available() else 1)"
+    return subprocess.run([sys.executable, "-c", test], cwd=PROJECT_DIR, capture_output=True).returncode == 0
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -169,9 +180,15 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(srv.find_place(query.get("q", "")[:200]))
         with srv.lock:
             if path == "/api/start":
-                classes = [{"name": k, "color": v.get("color", "#888888")} for k, v in load_config()["classes"].items()]
+                cfg = load_config()
+                classes = [{"name": c.name, "color": c.color, "phrases": len(c.ai_prompts)}
+                           for c in build_classes(list(cfg["classes"]), cfg)]
                 return self._json({"settings": srv.workspace.settings(), "recent": srv.workspace.recent(),
-                                   "classes": classes})
+                                   "classes": classes, "run": self._run_status()})
+            if path == "/api/run":
+                return self._json(self._run_status())
+            if path == "/api/result":
+                return self._json(srv.workspace.photo(photo_id).result())
             if path == "/img/photo":
                 return self._send(srv.workspace.photo(photo_id).view(), "image/jpeg")
             if path == "/img/thumb":
@@ -193,12 +210,16 @@ class Handler(BaseHTTPRequestHandler):
             photo_id, anyway = str(body.get("id", "")), body.get("anyway") is True
         except (ValueError, AttributeError):
             return self._json({"error": "unknown"}, 400)
+        if path == "/api/stop":             # without the lock: a run that is just finishing needs it
+            if srv.run:
+                srv.run.stop()
+            return self._json(self._run_status())
         with srv.lock:
             if path == "/api/settings":
                 return self._json(work.save_settings(body))
             if path == "/api/open":
-                return self._json(work.open_again(photo_id).summary())
-            if path not in ("/api/points", "/api/check", "/api/confirm", "/api/save", "/api/folder"):
+                return self._json({**work.open_again(photo_id).summary(), "gpu": srv.gpu})
+            if path not in ("/api/points", "/api/check", "/api/confirm", "/api/save", "/api/folder", "/api/run"):
                 return self._json({"error": "unknown"}, 404)
             photo = work.photo(photo_id)
             if path == "/api/points":
@@ -208,13 +229,23 @@ class Handler(BaseHTTPRequestHandler):
                 picture, bounds = photo.map_check(anyway)
                 srv.overlay = (photo_id, picture)
                 return self._json({"bounds": bounds})
+            if path == "/api/run":
+                if srv.run and srv.run.state == "running":
+                    raise Problem("busy")
+                known = body.get("classes")
+                srv.run = LandCoverRun(photo, known if isinstance(known, list) else [], str(body.get("other", "")),
+                                       body.get("quick") is True, srv.lock)
+                return self._json(self._run_status())
             if path == "/api/confirm":
                 photo.confirm(anyway)
-            elif path == "/api/save":
+                return self._json({"result": photo.result_state()})
+            if path == "/api/save":
                 return self._json({"saved": shown(photo.save_geotiff())})
-            else:
-                os.startfile(photo.folder)
+            os.startfile(photo.folder)
             self._json({"ok": True})
+
+    def _run_status(self) -> dict | None:
+        return self.server.run and self.server.run.status()
 
     def _upload(self, name: str) -> dict:
         """Copy the chosen photo into our own folder. The original file is only read."""
@@ -234,7 +265,7 @@ class Handler(BaseHTTPRequestHandler):
                     f.write(part)
                     left -= len(part)
             with srv.lock:
-                return srv.workspace.open_upload(tmp, name).summary()
+                return {**srv.workspace.open_upload(tmp, name).summary(), "gpu": srv.gpu}
         finally:
             tmp.unlink(missing_ok=True)
 
@@ -292,6 +323,7 @@ def main() -> int:
     say(" Land Cover Tool khul raha hai... / is opening...")
     srv = Server(Workspace())
     threading.Thread(target=srv.serve_forever, daemon=True).start()
+    threading.Thread(target=lambda: setattr(srv, "gpu", nvidia_gpu()), daemon=True).start()
     open_window(srv.url)
     say("")
     say(" Is kaali window ko khula rakhiye. Tool band karne par yeh khud band ho jayegi.")
@@ -303,6 +335,8 @@ def main() -> int:
         wait_until_closed(srv)
     except KeyboardInterrupt:
         pass
+    if srv.run:
+        srv.run.stop()
     with srv.lock:              # let a save that is still running finish
         srv.shutdown()
     return 0

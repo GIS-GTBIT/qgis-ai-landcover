@@ -1,4 +1,4 @@
-"""The logic of the One Tool window: photos, points, map check and GeoTIFF.
+"""The logic of the One Tool window: photos, points, map check, GeoTIFF and land cover.
 
 There is no web code in here: one_tool.py is the server and web/ is the page.
 
@@ -7,6 +7,9 @@ Every photo gets its own folder in outputs/one_tool/, for example campus_photo/ 
     campus_photo_points.csv   pixel_x,pixel_y,lat,lon
     location.json             where the photo is, its hash, and whether the user confirmed it
     campus_photo_geo.tif      only after "Save GeoTIFF"
+    campus_photo_work.tif     what the AI gets: the original pixels with the (tilted) location
+    result/                   the files from classify.py, never edited
+    land_cover_log.txt        everything classify.py said in the last run
     thumb.jpg                 small picture for the list of recent photos
 """
 from __future__ import annotations
@@ -18,6 +21,9 @@ import math
 import os
 import re
 import shutil
+import subprocess
+import sys
+import threading
 import time
 import warnings
 from pathlib import Path
@@ -33,10 +39,12 @@ import georeference
 from . import georef
 from .georef import PointError
 from .imageio import read_image
-from .settings import PROJECT_DIR
+from .settings import PROJECT_DIR, build_classes, load_config, parse_prompt
+from .tiling import make_tiles
 
 OUT_DIR = PROJECT_DIR / "outputs" / "one_tool"
 SAMPLES = PROJECT_DIR / "samples"
+CLASSIFY = PROJECT_DIR / "classify.py"
 VIEW_SIZE = 4000        # bigger photos are shown smaller in the window (points stay in full-size pixels)
 OVERLAY_SIZE = 1600     # size of the picture for the map check
 WEB_MAP = "EPSG:3857"   # the grid that web maps use
@@ -189,6 +197,8 @@ class Photo:
         base = georeference.base_name(self.file)
         self.points_file = folder / f"{base}_points.csv"
         self.geotiff = folder / f"{base}_geo.tif"
+        self.work_file = self.file if self.located else folder / f"{base}_work.tif"
+        self.log_file = folder / "land_cover_log.txt"
 
     @property
     def located(self) -> bool:
@@ -294,19 +304,208 @@ class Photo:
         self.write_info(geotiff_saved=True)
         return self.geotiff
 
+    # ---- land cover
+
+    def write_work_file(self) -> None:
+        """The original pixels with the location beside them. (The GeoTIFF is turned north-up, so a tilted photo
+        gets blank edges there, and those spoil the result.) A GeoTIFF with its own location is used as it is."""
+        if self.located:
+            return
+        rgb = self.pixels()[0]
+
+        def write(path):
+            with rasterio.open(path, "w", driver="GTiff", width=rgb.shape[1], height=rgb.shape[0], count=3, dtype="uint8",
+                               crs=f"EPSG:{self.info['epsg']}", transform=Affine(*self.info["transform"]),
+                               photometric="RGB", compress="deflate", tiled=True, bigtiff="IF_SAFER") as dst:
+                dst.write(np.moveaxis(rgb, 2, 0))
+        try:
+            write_safely(self.work_file, write)
+        except RasterioError as e:
+            raise Problem("cantSave", str(e)) from None
+
+    def take_result(self, new: Path, quick: bool, transform: list) -> None:
+        """Put a finished run in place of the old one. If QGIS still has the old files open, they stay
+        and the new ones go to result_2: minutes of AI work must never be lost."""
+        old, target, n = self.folder / "result_old", self.folder / "result", 1
+        shutil.rmtree(old, ignore_errors=True)
+        while target.exists():
+            try:
+                os.replace(target, old)
+            except OSError:
+                n += 1
+                target = self.folder / f"result_{n}"
+        for _ in range(10):
+            try:
+                os.replace(new, target)
+                break
+            except PermissionError:             # a virus scanner may still be looking at the new files
+                time.sleep(0.5)
+        else:
+            target = new                        # then they stay where they are
+        shutil.rmtree(old, ignore_errors=True)
+        self.write_info(result={"folder": target.name, "quick": quick, "transform": transform})
+
+    def result_shapes(self) -> Path | None:
+        """The polygons of the last run, or None."""
+        folder = self.folder / (self.info.get("result") or {}).get("folder", "result")
+        return next(folder.glob("*_landcover.gpkg"), None) if self.info.get("result") else None
+
+    def result_state(self) -> str | None:
+        """None = nothing yet, "ok", or "moved": the points changed afterwards, so its areas are wrong."""
+        if self.result_shapes() is None:
+            return None
+        return "ok" if self.info["confirmed"] and self.info["result"]["transform"] == self.info["transform"] else "moved"
+
+    def result(self) -> dict:
+        """The colours for the window: every shape in photo pixels, and the totals per class."""
+        import geopandas as gpd     # slow to load, so only when it is needed
+        if self.result_state() != "ok":
+            raise Problem("noResult")
+        try:
+            table = gpd.read_file(self.result_shapes(), layer="landcover")
+        except (OSError, ValueError, RuntimeError) as e:
+            raise Problem("noResult", str(e)) from None
+        to_photo = ~Affine(*self.info["transform"])
+
+        def ring(line):
+            x, y = to_photo * np.asarray(line.coords)[:, :2].T
+            return np.column_stack([x, y]).round(1).tolist()
+        names = list(dict.fromkeys(table["class_name"]))
+        classes = [{"name": c, "color": str(rows["color"].iloc[0]), "ha": float(rows["area_m2"].sum()) / 10000, "n": len(rows)}
+                   for c in names for rows in [table[table["class_name"] == c]]]
+        shapes = [{"c": names.index(c), "rings": [[ring(r) for r in (p.exterior, *p.interiors)]
+                                                  for p in getattr(shape, "geoms", [shape])]}
+                  for c, shape in zip(table["class_name"], table.geometry)]
+        return {"classes": classes, "shapes": shapes, "quick": self.info["result"]["quick"],
+                "edges": self.located and self.pixels()[1] is not None}
+
     # ---- for the window
 
     def summary(self) -> dict:
         """What the window needs to show this photo."""
         saved = self.info.get("geotiff_saved") and self.geotiff.exists()
+        cut = load_config()["tiling"]
         return {"id": self.folder.name, "name": self.info["photo"], "width": self.info["width"],
                 "height": self.info["height"], "located": self.located, "confirmed": self.info["confirmed"],
-                "points": [] if self.located else self.points().tolist(), "saved": shown(self.geotiff) if saved else None}
+                "points": [] if self.located else self.points().tolist(), "saved": shown(self.geotiff) if saved else None,
+                "tiles": len(make_tiles(self.info["height"], self.info["width"], cut.get("tile_size", 1024), cut.get("overlap", 128))),
+                "result": self.result_state()}
 
 
 def shown(path: Path) -> str:
     """The path as the user sees it: short if it is inside the project."""
     return str(path.relative_to(PROJECT_DIR) if path.is_relative_to(PROJECT_DIR) else path)
+
+
+# ------------------------------------------------------------------ one land-cover run
+
+NO_MODEL = ("LocalEntryNotFoundError", "OfflineModeIsEnabled", "Max retries exceeded", "couldn't connect to",
+            "outgoing traffic has been disabled")
+NO_MEMORY = ("MemoryError", "not enough memory", "Unable to allocate", "out of memory", "paging file is too small")
+
+
+class LandCoverRun:
+    """classify.py in its own process, so the window stays free and Stop really ends it.
+    Its PROGRESS lines and messages become the progress bar. Only one may run at a time."""
+
+    def __init__(self, photo: Photo, known: list, other: str = "", quick: bool = False, lock=None):
+        if not photo.info["confirmed"]:
+            raise Problem("notConfirmed")
+        cfg = load_config()
+        names = [c for c in cfg["classes"] if c in known]           # always in the order of config.yaml
+        if not quick and other.strip(" ,;"):                        # the quick test only has rules for known classes
+            names += parse_prompt(other[:300])
+        if not names:
+            raise Problem("pickOne")
+        self.classes = build_classes(list(dict.fromkeys(names)), cfg)
+        self.photo, self.quick = photo, quick
+        self.lock = lock or threading.RLock()
+        self.state, self.percent, self.stage, self.problem = "running", 0, "load", None
+        self.searches = 0               # finished searches (one per tile and phrase)
+        self._stop, self._process = threading.Event(), None
+        self.new = photo.folder / "result_unfinished"
+        shutil.rmtree(self.new, ignore_errors=True)
+        photo.write_work_file()
+        self.transform = photo.info["transform"]
+        self._thread = threading.Thread(target=self._work, daemon=True)
+        self._thread.start()
+
+    def status(self) -> dict:
+        """For the window. "what" is the class that is searched now."""
+        order = [c.name for c in self.classes for _ in (c.ai_prompts if not self.quick else [0])]
+        return {"id": self.photo.folder.name, "state": self.state, "percent": self.percent, "stage": self.stage,
+                "what": order[self.searches % len(order)], "quick": self.quick,
+                "error": self.problem and self.problem.code, "text": self.problem and self.problem.text}
+
+    def stop(self) -> None:
+        """End the process (and any process it started) and wait until it is really gone."""
+        self._stop.set()
+        self._kill()
+        self._thread.join(30)
+
+    def _kill(self) -> None:
+        process = self._process
+        if process and process.poll() is None:
+            # python.exe of a venv only starts the real Python, so the whole family must go (/T)
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(process.pid)], capture_output=True)
+            process.kill()
+
+    def _work(self) -> None:
+        try:
+            with open(self.photo.log_file, "w", encoding="utf-8") as log:
+                # First without internet: an installed AI needs none, and would wait minutes for it. Only if its
+                # files are missing once more with internet, to download them.
+                said, code = self._classify(log, {} if self.quick else {"HF_HUB_OFFLINE": "1"})
+                if code and not self.quick and not self._stop.is_set() and any(m in said for m in NO_MODEL):
+                    self.stage, self.percent = "download", 0
+                    said, code = self._classify(log, {})
+            if self._stop.is_set():
+                self.state = "stopped"
+            elif code:
+                self._fail(said)
+            else:
+                with self.lock:
+                    photo = Photo(self.photo.folder, json.loads((self.photo.folder / "location.json").read_text(encoding="utf-8")))
+                    photo.take_result(self.new, self.quick, self.transform)
+                self.percent, self.state = 100, "done"
+        except Exception as e:
+            self.problem, self.state = e if isinstance(e, Problem) else Problem("runFailed", str(e)), "failed"
+        if self.state != "done":
+            shutil.rmtree(self.new, ignore_errors=True)
+
+    def _classify(self, log, extra: dict) -> tuple[str, int]:
+        """Run classify.py once -> (the end of what it said, its exit code)."""
+        command = [sys.executable, "-W", "ignore", str(CLASSIFY), str(self.photo.work_file),
+                   "--prompt=" + ", ".join(c.name for c in self.classes),
+                   "--method", "classic" if self.quick else "ai", "--out", str(self.new)]
+        self.searches = 0
+        self._process = subprocess.Popen(command, cwd=PROJECT_DIR, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                         stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace",
+                                         env={**os.environ, "PYTHONIOENCODING": "utf-8", **extra})
+        if self._stop.is_set():         # Stop was pressed in the moment before it started
+            self._kill()
+        said = []
+        for line in self._process.stdout:
+            log.write(line)
+            log.flush()
+            said = said[-400:] + [line]
+            self._read(line)
+        return "".join(said), self._process.wait()
+
+    def _read(self, line: str) -> None:
+        if m := re.match(r"PROGRESS (\d+)", line):
+            self.percent = max(self.percent, min(int(m[1]), 99))
+            if self.percent >= 85:          # classify.py has finished searching
+                self.stage = "clean"
+        elif "Image split into" in line or (self.quick and "Georef :" in line):
+            self.stage = "search"
+        elif re.match(r"  (tile \d+/|\[classic\])", line):
+            self.searches += 1
+
+    def _fail(self, said: str) -> None:
+        code = "noModel" if any(m in said for m in NO_MODEL) else "noMemory" if any(m in said for m in NO_MEMORY) else \
+            "cantSave" if "No space left" in said else "runFailed"
+        self.problem, self.state = Problem(code, shown(self.photo.log_file)), "failed"
 
 
 # ------------------------------------------------------------------ all photos

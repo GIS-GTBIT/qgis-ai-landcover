@@ -51,7 +51,7 @@ def read_image(path: str, pixel_size: float | None = None):
                     px_area = _pixel_area_geographic(src)
                 else:
                     unit = crs.linear_units_factor[1] if crs.linear_units_factor else 1.0
-                    px_area = abs(src.transform.a * src.transform.e) * unit * unit
+                    px_area = abs(src.transform.determinant) * unit * unit
                 return rgb, GeoInfo(crs, src.transform, True, px_area, "m2",
                                     f"Georeferenced image ({crs.to_string()}); areas in square metres.")
 

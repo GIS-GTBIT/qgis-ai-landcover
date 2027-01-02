@@ -2,6 +2,21 @@
 
 Newest first. Each entry says what changed, why, which files, and what is next.
 
+## 2027-01-02 - One Tool, part 2: land cover in the window
+
+- **What:** step 3 finds land cover with the AI or the quick test: choose classes or type own words, see a time estimate,
+  a progress bar with the current activity, and Stop. Step 4 shows the colours on the photo, and hectares and number of
+  shapes per class. If a run fails, the window says why and what to do. Points, location and an older result stay.
+- **Why:** so the owner needs no commands, and can use the AI on a photo right after giving its location.
+- **How:** `classify.py` (unchanged) runs as a separate process on a work file with the original pixels and the tilted
+  location, so there are no blank edges. An installed AI is started without internet first, because it would otherwise wait
+  for the internet. Only if its files are missing it goes online to download them.
+- **Fixed in `landcover/imageio.py` (one line):** the pixel area of a tilted image was too small. The campus photo turned by
+  20 degrees gave 15.12 ha forest in the area table and now gives 17.12 ha, the same as not turned.
+- **Files:** `landcover/onetool.py`, `one_tool.py`, `web/index.html`, `web/app.js`, `web/style.css`,
+  `tests/test_one_tool.py` (10 new tests), `landcover/imageio.py`, `docs/STATUS.md`
+- **Next:** the owner tries it by hand, then part 3 (attribute table, CSV, QGIS).
+
 ## 2027-01-02 - One Tool, part 1: the window, points, map check and GeoTIFF
 
 - **What:** `one_tool.bat` opens one window in Hinglish or English. Choose a photo, click a place in the photo and the same

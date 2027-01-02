@@ -24,8 +24,9 @@ nav button:disabled{color:#748079;font-weight:400;cursor:default}
 nav button[aria-current=step],nav button[aria-current=step]:hover{background:var(--g);color:#fff;font-weight:600}
 main{flex:1;min-height:0;padding:16px 20px;display:flex;flex-direction:column;gap:12px;overflow:auto}
 footer{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:12px 20px;background:#fff;border-top:1px solid var(--ln);min-height:66px}
-footer .msg{display:flex;gap:8px;align-items:center}
+footer .msg{min-width:0;overflow-wrap:anywhere}
 .acts{display:flex;gap:10px;flex-wrap:wrap;justify-content:flex-end}
+footer .acts{flex:none;max-width:100%}
 
 /* buttons and messages */
 .btn{border:1.5px solid var(--g);border-radius:6px;padding:8px 16px;font-weight:600;background:#fff;color:var(--gd);white-space:nowrap}
@@ -90,7 +91,12 @@ tr.bad td{background:var(--rl)}
 .card{background:#fff;border:1.5px solid var(--g);border-radius:10px;padding:18px 20px;display:flex;flex-direction:column;gap:13px;min-width:0}
 .card .btn{align-self:flex-start}
 .card .end{margin-top:auto;display:flex;gap:10px;flex-wrap:wrap}
-fieldset{border:0;margin:0;padding:0;min-width:0;display:flex;flex-direction:column;gap:13px;opacity:.6}
+#form:not([hidden]){display:contents}
+.other input{border:1px solid #93a399;border-radius:6px;padding:4px 8px;max-width:100%}
+.other:has(:disabled){opacity:.55}
+#run{display:grid;gap:8px}
+.prog{height:12px;border-radius:6px;background:#dfe6e1;overflow:hidden}
+.prog i{display:block;height:100%;width:0;background:var(--g);transition:width .4s}
 .cls{display:flex;flex-wrap:wrap;gap:8px}
 .cls label{display:flex;align-items:center;gap:7px;border:1px solid var(--ln);border-radius:6px;padding:6px 11px}
 .cls label:has(:checked){border-color:var(--g);background:var(--gl)}
@@ -98,6 +104,10 @@ fieldset{border:0;margin:0;padding:0;min-width:0;display:flex;flex-direction:col
 input[type=checkbox],input[type=radio]{accent-color:var(--g);width:16px;height:16px;margin:0}
 .opt{display:flex;gap:9px;align-items:flex-start}
 .opt input{margin-top:3px}
+
+/* step 4 */
+.tot{display:flex;gap:8px 18px;flex-wrap:wrap}
+.tot span{display:flex;align-items:center;gap:6px}
 
 @media(max-width:999px){
   .work{grid-template-columns:1fr 1fr}.work .pts{grid-column:1/-1;min-height:220px}
