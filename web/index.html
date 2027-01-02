@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="hi-Latn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Land Cover Tool</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/leaflet.css?k={{KEY}}">
+<link rel="stylesheet" href="/style.css?k={{KEY}}">
+</head>
+<body>
+<header><b>Land Cover Tool</b><div class="lang"><button data-l="0">Hinglish</button><button data-l="1">English</button></div></header>
+<nav aria-label="Steps"><button data-s="1" data-t="s1"></button><button data-s="2" data-t="s2"></button><button data-s="3" data-t="s3"></button><button data-s="4" data-t="s4"></button></nav>
+
+<main id="m1">
+  <h1 data-t="h1"></h1>
+  <div class="note e" id="openErr" role="alert" hidden></div>
+  <div class="drop" id="drop">
+    <b id="dropT"></b>
+    <span class="mut" data-t="dropSub"></span>
+    <button class="btn p" id="choose" data-t="choose"></button>
+    <input type="file" id="file" accept=".jpg,.jpeg,.png,.tif,.tiff" hidden>
+  </div>
+  <h2 id="recentH" data-t="recent" hidden></h2>
+  <div class="picks" id="recent"></div>
+  <p class="mut" data-t="safe"></p>
+</main>
+
+<main id="m2" hidden>
+  <div class="note i" id="hint" role="status"></div>
+  <div class="work">
+    <section class="pane">
+      <div class="bar"><h2 data-t="yourPhoto"></h2><span class="sm mut" id="fn"></span></div>
+      <div class="view pt" id="vP"></div>
+    </section>
+    <section class="pane">
+      <div class="bar"><h2 data-t="map"></h2>
+        <select id="prov" aria-label="Map"><option value="osm">OpenStreetMap</option><option value="esri">Satellite (Esri)</option><option value="own" data-t="own"></option></select>
+        <input id="find" size="12" data-p="find"></div>
+      <div class="view pt" id="vM"><div class="note w sm offline" data-t="noMap" hidden></div></div>
+    </section>
+    <section class="pane pts">
+      <div class="bar"><h2 data-t="points"></h2></div>
+      <div class="list"><table><thead><tr><th>#</th><th data-t="place"></th><th class="n" data-t="error"></th><th></th></tr></thead><tbody id="pl"></tbody></table></div>
+      <div class="paste"><label class="sm" for="ll" data-t="paste"></label><div><input id="ll" placeholder="37.873123, -122.257345"><button class="btn s" id="addll" data-t="add"></button></div></div>
+    </section>
+  </div>
+</main>
+
+<main id="mc" hidden>
+  <div class="bar"><h1 data-t="chkH"></h1><label for="op" data-t="opac"></label><input type="range" id="op" min="0" max="100" value="65"></div>
+  <p class="mut" id="chkP"></p>
+  <div class="view" id="vC"><div class="note w sm offline" data-t="noMap" hidden></div></div>
+</main>
+
+<main id="m3" hidden>
+  <h1 data-t="h3"></h1>
+  <div class="cards">
+    <section class="card">
+      <h2 data-t="c1"></h2>
+      <fieldset disabled>
+        <div class="cls" id="cls"></div>
+        <label class="opt"><input type="radio" name="me" checked><b data-t="ai"></b></label>
+        <label class="opt"><input type="radio" name="me"><span><b data-t="quick"></b><br><span class="sm mut" data-t="quickS"></span></span></label>
+      </fieldset>
+      <div class="note w" data-t="part2"></div>
+      <div class="end"><button class="btn p" disabled data-t="start"></button></div>
+    </section>
+    <section class="card">
+      <h2 data-t="c2"></h2>
+      <p data-t="c2p"></p>
+      <div class="note" id="saved" hidden></div>
+      <div class="note e" id="saveErr" role="alert" hidden></div>
+      <div class="end"><button class="btn p" id="save"></button><button class="btn" id="fold" hidden data-t="folder"></button></div>
+    </section>
+  </div>
+</main>
+
+<footer><div class="msg" id="msg" role="status"></div><div class="acts" id="acts"></div></footer>
+
+<dialog id="dlg"><h2 data-t="wH"></h2><p data-t="wP"></p><div class="acts"><button class="btn" id="dy" data-t="wY"></button><button class="btn p" id="dn" data-t="wN" autofocus></button></div></dialog>
+<dialog id="ownDlg"><form method="dialog"><h2 data-t="own"></h2><p data-t="ownP"></p><input id="ownUrl" aria-label="Link" placeholder="https://…/{z}/{x}/{y}.png"><p class="note e sm" id="ownErr" data-t="badLink" hidden></p><div class="acts"><button class="btn" type="button" id="ownNo" data-t="cancel"></button><button class="btn p" id="ownYes" data-t="use"></button></div></form></dialog>
+<dialog id="gone"><h2 data-t="goneH"></h2><p data-t="goneP"></p></dialog>
+<div id="toast" hidden role="status"></div>
+
+<script src="/leaflet.js?k={{KEY}}"></script>
+<script src="/app.js?k={{KEY}}"></script>
+</body>
+</html>

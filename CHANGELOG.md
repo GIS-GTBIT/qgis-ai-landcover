@@ -2,6 +2,23 @@
 
 Newest first. Each entry says what changed, why, which files, and what is next.
 
+## 2027-01-02 - One Tool, part 1: the window, points, map check and GeoTIFF
+
+- **What:** `one_tool.bat` opens one window in Hinglish or English. Choose a photo, click a place in the photo and the same
+  place on a map (OpenStreetMap, satellite or an own map link) or paste lat, lon. The tool shows each point's error, marks
+  a wrong point in red, refuses fewer than 4 points and asks first if an error is over 10 m. Then you see the photo on
+  the map, confirm, and save the GeoTIFF. The same photo gets its points back. A GeoTIFF with a location skips the points.
+- **Why:** the owner wants one tool instead of several commands, and points given by clicking.
+- **How:** a small server that only this computer can reach, made with Python's own library, and a page shown by Microsoft
+  Edge. The points maths is still `landcover/georef.py`, unchanged. The original photo is only copied. Results go to
+  `outputs/one_tool/<photo name>/`. Map pictures come from the internet, and a place search sends only the typed name.
+- **Different from the sample page:** the whole photo is shown (the sample cuts its edges off, which hid two of the six
+  campus points), and recent photos take the place of the sample cards.
+- **Files:** `one_tool.bat`, `one_tool.py`, `landcover/onetool.py`, `web/` (with Leaflet 1.9.4 and its licence),
+  `tests/test_one_tool.py` (all new), `.gitignore`, `docs/STATUS.md`. `samples/campus_photo_geo.tif.aux.xml` is no longer
+  tracked and such files are ignored, because QGIS makes them by itself.
+- **Next:** the owner tries it by hand, then part 2 (land cover in the window).
+
 ## 2027-01-02 - Plan for one tool that does everything (no code yet)
 
 - **What:** a 5-page plan in Hinglish with example screens. One window: choose a photo, click the known points on the
