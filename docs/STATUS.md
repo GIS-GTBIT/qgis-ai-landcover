@@ -11,7 +11,9 @@ in a satellite or drone image, and measure it, inside QGIS.
 
 - The whole tool works: image -> AI -> coloured map, polygons, area table and preview -> QGIS.
 - Three ways to use it: `classify.bat`, plain-English `ask.bat`, and two QGIS Toolbox tools.
-- **Phase 1 (basic fixes), 2026-12-31:**
+- **Known points -> GeoTIFF, 2027-01-02:** `georeference.bat` gives a photo its place on the map, so areas come out in
+  hectares. It finds mistakes in the points and marks the worst one. On the campus example every error is under 0.04 m.
+- **Phase 1 (basic fixes), 2026-12-31, now in `main`:**
   - Notes files, `.gitignore`, and temporary files and the zip no longer tracked by Git.
   - Installing on a new computer works again. Tested with a real install in an empty folder.
   - No fixed personal paths in the code. `local_path.txt` says where the AI install is.
@@ -20,9 +22,11 @@ in a satellite or drone image, and measure it, inside QGIS.
 
 ## In progress
 
-- "Type known points" tool (gives a photo its place on the map), branch `georeference`. Only the sample photo
-  and its points are added so far. The tool itself is not built yet.
-- The Phase 1 changes are not committed yet. The owner commits them by hand, on branch `rishank`.
+- The `georeference.bat` tool is on branch `georeference`, not in `main` yet.
+- Still to try by hand: `georeference.bat` with a real photo and hand-picked points. The campus points were
+  calculated, not picked by hand, so real errors will be bigger (a few metres is normal).
+- **Plan waiting for the owner's OK:** one window for everything (photo, known points, land cover, attribute table).
+  See `docs/One-Tool-Plan.pdf` (in Hinglish). Nothing of it is built yet.
 - Still to check by hand: both tools inside the real QGIS window (`TESTING.md`, Part E).
   They were only tested with QGIS's own Python, without the window.
 
@@ -33,7 +37,9 @@ in a satellite or drone image, and measure it, inside QGIS.
 | Straight edges at tile borders | Big images are cut into 640 px squares and each is searched alone, so a coloured area can stop in a straight line. |
 | Buildings merge into blocks | One "building" polygon can cover a whole neighbourhood, streets included. Do not use it to count buildings. |
 | Accuracy not measured | The percentages are shares of the image, not how correct the map is. Check maps by eye. |
-| No real-world areas yet | None of the example results has map coordinates, so their areas are in pixels. |
+| Saved examples have no real areas | The results in `outputs/` come from photos without a location, so their areas are in pixels. Photos can get a location with `georeference.bat` now. |
+| Tilted photos: area table is off | `georeference.bat` marks the blank edges, but `classify.py` does not read that mark. It counts them as part of the image, so percentages are too low, and the colour rules can mark a thin strip along the edge as forest. In a test with a 20 degree tilt, forest went from 45 % to 26 %. |
+| Hills and slanted photos | `georeference.bat` can move, turn and stretch a photo, but not bend it. Expect bigger errors there. |
 | AI is slow without an NVIDIA GPU | About 7 minutes for a 1024 x 768 image. |
 | Optional Claude mode not tested | Needs an API key. Without one, `ask.bat` uses its built-in rules. |
 
@@ -48,9 +54,15 @@ Good to know:
 
 ## Next steps
 
-1. Check the two tools in QGIS (`TESTING.md`, Part E), then commit Phase 1.
-2. Decide what Phase 2 is. Suggestions from the PDF report, not decided yet:
+1. Try `georeference.bat` by hand (`TESTING.md`, C4 and C5), then bring branch `georeference` into `main`.
+2. Check the two tools in QGIS (`TESTING.md`, Part E).
+3. If the owner agrees: build the one-window tool in the 4 parts of `docs/One-Tool-Plan.pdf`. It runs the AI on the
+   original photo and adds the location afterwards, so blank edges are no problem there. That needs one small fix in
+   `landcover/imageio.py`: the pixel area of a tilted image is too small (15.1 instead of 17.1 ha in a test).
+4. For the old commands: make `classify.py` skip blank edges. Its closing tip should also mention `georeference.bat`; it only names the
+   QGIS Georeferencer now.
+5. Decide what Phase 2 is. Suggestions from the PDF report, not decided yet:
    - fix the straight edges at tile borders,
    - hand-label a few areas to measure accuracy,
-   - use images with real map coordinates (GeoTIFF) to get square metres and hectares.
-3. Later: decide whether to do flood-risk mapping.
+   - use images with real map coordinates to get square metres and hectares (possible now with `georeference.bat`).
+6. Later: decide whether to do flood-risk mapping.

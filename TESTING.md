@@ -9,7 +9,7 @@ Total time: about 30 minutes (most of it is waiting for the AI method).
 
 1. Open your project folder (`qgis-ai-landcover`) in File Explorer.
 2. Double-click **`self_check.bat`**.
-3. ✅ You should see six numbered steps with `OK`, `16 passed, 0 failed`, `8 passed, 0 failed`, an area table, and at the end
+3. ✅ You should see seven numbered steps with `OK`, `16 passed, 0 failed`, `8 passed, 0 failed`, `13 passed, 0 failed`, an area table, and at the end
    **ALL CHECKS PASSED**. Press any key to close.
 
 If something says `FAIL`, stop here and look at the Troubleshooting table at the bottom.
@@ -47,6 +47,29 @@ wooded area green.
 .\classify.bat samples\sample.jpg.jpeg --prompt "forest" --method classic --pixel-size 0.5 --out outputs\test_m2
 ```
 ✅ The table now has **Area m2** and **Hectares** columns (forest ≈ 78,600 m² ≈ 7.9 ha).
+
+**C4. Give a photo its place on the map**
+```
+.\georeference.bat samples\campus_photo.jpg --points samples\campus_photo_points.csv
+```
+✅ `EPSG:32610`, a table with 6 points and every error under 1 m (about 0.01 to 0.04), then `Saved  : samples\campus_photo_geo.tif`.
+Run it again: ✅ it asks before it replaces the file. Type `n`.
+
+Now measure it:
+```
+.\classify.bat samples\campus_photo_geo.tif --prompt "road, waterbody, forest" --method classic
+```
+✅ The table has a **Hectares** column without `--pixel-size` (forest ≈ 17.1 ha).
+To check the place by eye, drag `samples\campus_photo_geo.tif` into QGIS on top of **XYZ Tiles → OpenStreetMap**:
+the roads should line up.
+
+**C5. A wrong point on purpose**
+1. In File Explorer, copy `samples\campus_photo_points.csv` and name the copy `wrong_points.csv`.
+2. Open the copy with Notepad. In the line that starts with `519,411` change `37.871472` to `37.872472`, and save.
+3. Run `.\georeference.bat samples\campus_photo.jpg --points samples\wrong_points.csv`
+
+✅ Point 3 is marked `<- worst` (about 111 m), there is a WARNING, and it asks `Save anyway?`. Type `n`.
+Then delete `wrong_points.csv`.
 
 ---
 
@@ -159,4 +182,5 @@ Only if you have an Anthropic API key.
 | Colours don't line up with the photo | drag the photo layer to the **bottom** of the Layers panel |
 | A test result is a bit different from the numbers here | small differences (± a few %) are fine; the AI can vary slightly |
 
-When you've finished, you can delete the test folders in `outputs` (`test_ai`, `test_m2`, `sample`, `self_check`, `chat_test`, `qgis_test`).
+When you've finished, you can delete the test folders in `outputs` (`test_ai`, `test_m2`, `sample`, `campus_photo_geo`, `self_check`, `chat_test`, `qgis_test`)
+and the file `samples\campus_photo_geo.tif`.

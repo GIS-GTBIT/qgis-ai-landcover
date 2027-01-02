@@ -2,6 +2,28 @@
 
 Newest first. Each entry says what changed, why, which files, and what is next.
 
+## 2027-01-02 - Plan for one tool that does everything (no code yet)
+
+- **What:** a 5-page plan in Hinglish with example screens. One window: choose a photo, click the known points on the
+  photo and on a map, then find land cover with an attribute table, or save the GeoTIFF. Both choices are always shown.
+- **Why:** the owner wants one tool instead of several, with known points for every photo.
+- **Files:** `docs/One-Tool-Plan.pdf` (new), `docs/STATUS.md`
+- **Next:** the owner answers the 3 questions on the last page, then part 1 can start.
+
+## 2027-01-02 - New tool: give a photo its place on the map
+
+- **What:** `georeference.bat` takes a photo and at least 4 known points, and saves a GeoTIFF with the real location.
+  The points come from a CSV file, or you type them one by one. It stops with a clear message if the points have
+  mistakes, shows each point's error in metres, marks the worst point, and asks before saving if an error is over 10 m.
+- **Why:** a plain JPG has no location, so areas were only in pixels. With a GeoTIFF they are in m2 and hectares.
+- **How the worst point is chosen:** not simply the biggest error, because one wrong point also makes the others look
+  bad. In 144 tries with a point moved by 100 m, "biggest error" blamed the wrong point 24 times, the corrected score 0 times.
+- **Files:** `landcover/georef.py`, `georeference.py`, `georeference.bat`, `tests/test_georef.py` (all new),
+  `self_check.bat` (runs the new tests, now 7 steps), `.gitignore` (skips `samples/*_geo.tif`), `README.md`,
+  `TESTING.md`, `docs/STATUS.md` (also corrected: Phase 1 is already in `main`)
+- **Known limit:** for tilted photos, `classify.py` counts the blank edges as part of the image (see `docs/STATUS.md`).
+- **Next:** try it with a real photo and hand-picked points, then bring the branch into `main`.
+
 ## 2027-01-02 - Campus sample photo and its known points
 
 - **What:** added a photo of Berkeley, California without a location, six points with known lat/lon, and a note

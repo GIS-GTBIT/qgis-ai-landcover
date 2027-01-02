@@ -73,6 +73,7 @@ qgis-ai-landcover/
 ├── classify.py            <- the tool
 ├── classify.bat           <- shortcut to run the tool (no setup needed)
 ├── ask.bat / ask.py       <- PLAIN-ENGLISH interface ("find roads and trees")
+├── georeference.bat / .py <- gives a photo its place on the map (section 6)
 ├── self_check.bat         <- one-click check that everything works
 ├── setup_env.bat          <- installs the AI parts (once per computer)
 ├── _paths.bat             <- helper: tells the other .bat files where the AI parts are
@@ -85,6 +86,7 @@ qgis-ai-landcover/
 │   ├── postprocess.py     <- cleaning, merging classes, making polygons
 │   ├── report.py          <- area table, CSV, preview picture
 │   ├── imageio.py         <- reads images + location info
+│   ├── georef.py          <- the maths for georeference.bat
 │   ├── styles.py          <- makes QGIS colour styles
 │   └── settings.py        <- reads config.yaml and local_path.txt
 ├── qgis/
@@ -276,7 +278,9 @@ areas in **pixels**. To get real areas (m²):
 
 **Option A – quick estimate:** add `--pixel-size` (metres per pixel), e.g. `--pixel-size 0.3`.
 
-**Option B – georeference the image in QGIS (accurate):**
+**Option B – type points you know (accurate):** see the next part.
+
+**Option C – georeference the image in QGIS (accurate, with the mouse):**
 1. **Layer → Georeferencer…**
 2. In the Georeferencer window: **File → Open Raster** and pick your image.
 3. Click **Add Point**, click a spot on the image (e.g. a road crossing), then **From Map Canvas** and
@@ -284,6 +288,38 @@ areas in **pixels**. To get real areas (m²):
 4. **Settings → Transformation Settings**: Transformation *Polynomial 1*, Target CRS e.g. your local UTM zone, output file `my_image_georef.tif`.
 5. **File → Start Georeferencing**. You get a GeoTIFF with coordinates.
 6. Run the tool on that GeoTIFF — areas are now in m² and the layers sit in the right place on the map.
+
+### Option B: give a photo its place with `georeference.bat`
+
+You show the tool a few spots in the photo and say where they are in the real world. It makes a **GeoTIFF**: the
+same photo with its location inside. Your original photo is never changed.
+
+**Try the example** (a campus in Berkeley, California):
+```
+.\georeference.bat samples\campus_photo.jpg --points samples\campus_photo_points.csv
+```
+The result is `samples\campus_photo_geo.tif`. At the end the tool prints the `ask.bat` command to use next.
+
+**Your own photo:**
+1. Choose **6 or more** spots that you can see in the photo *and* on Google Maps, such as road crossings or building
+   corners at ground level. Spread them over the whole photo. 4 is the minimum.
+2. Run `.\georeference.bat my_photo.jpg`. It asks for the points one by one:
+   * **Pixel x, y**: open the photo in Paint and hold the mouse on the spot. Paint shows the numbers at the bottom left.
+   * **Lat, lon**: right-click the same spot in Google Maps and click the numbers to copy them.
+3. Press **Enter** on an empty line when you have finished. Your points are saved as `my_photo_points.csv`. To correct
+   one, open that file with Notepad, then run the command again with `--points my_photo_points.csv`.
+
+**Reading the error table.** For each point, the tool uses the *other* points to work out where it should be. The error
+is how far off it is, in metres. The most suspicious point is marked `<- worst`. If an error is over 10 m, the tool
+asks before it saves.
+
+| Good to know | |
+|---|---|
+| Points file | columns `pixel_x,pixel_y,lat,lon`; pixels count from the top-left corner; south and west get a minus sign |
+| Only 4 points | the tool can see *that* something is wrong, but not *which* point. Use at least 5, better 6. |
+| `--yes` | saves without asking, even if an error is over 10 m. Replacing an existing file is always asked. |
+| Works best for | photos taken straight down over fairly flat ground. Hills and slanted photos give bigger errors. |
+| Tilted photos | the result gets blank edges. The area table counts them as part of the image, so **percentages are too low**, and a thin strip along the edge can be marked as forest by the quick test mode. |
 
 ---
 

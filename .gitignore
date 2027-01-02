@@ -18,3 +18,6 @@ local_path.txt
 
 # New results. (The example results that were already saved in Git stay there.)
 outputs/*
+
+# GeoTIFFs made by georeference.bat from the sample photos (easy to make again)
+samples/*_geo.tif
