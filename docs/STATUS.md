@@ -20,10 +20,13 @@ in a satellite or drone image, and measure it, inside QGIS.
 
 ## In progress
 
-- Phase 2, Feature 6, branch `feature-tile-edges`. [Stage 6C](phase2/tile-edges.md#stage-6c)
-  adds optional even tile spacing. Legacy stays the default. City and village geometry checks
-  pass, but the original images are missing. Neither repository sample changes grid between modes.
-  The 16 Stage 6B experiments are documented separately in the same guide.
+- Phase 2, Feature 6, branch `feature-tile-edges`. [Stage 6D](phase2/tile-edges.md#stage-6d)
+  adds an experimental full-image pass for gaps in tiled predictions. It is off by default.
+  Legacy spacing remains active. The nine-step self-check passed with 48 automated checks
+  and a Classic export. Neither sample changes grid between spacing modes.
+  Eight AI runs verified. The single-tile control stayed identical. On the larger sample
+  the longest horizontal boundary change grew from 2 to 6 pixels with hybrid enabled.
+  No seam or accuracy improvement has been established.
 - Still to check by hand: both tools inside the real QGIS window (`TESTING.md`, Part E).
   They were only tested with QGIS's own Python, without the window.
 
@@ -49,7 +52,6 @@ Good to know:
 
 ## Next steps
 
-1. Obtain `gisImage.jfif` and `plot_3782_plot_images_1.jfif` and run the [paired experiments](phase2/tile-edges.md#stage-6c).
-   Preserve the logs and maps before changing how tiles are generated or combined.
-2. Review seams and merged buildings against those baselines. Check the two QGIS tools separately.
-3. Future options include hand labels for accuracy and georeferenced imagery for measured areas.
+1. Obtain both missing JFIFs and follow the [pending validation checklist](phase2/tile-edges.md#pending-validation).
+2. Review seams and merged buildings against the originals and collect Atharv's per-class measurements.
+3. Keep neighbouring-tile reconciliation separate for Stage 6E.

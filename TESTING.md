@@ -9,8 +9,8 @@ Total time: about 30 minutes (most of it is waiting for the AI method).
 
 1. Open your project folder (`qgis-ai-landcover`) in File Explorer.
 2. Double-click **`self_check.bat`**.
-3. ✅ You should see eight numbered steps with `16 passed, 0 failed`, `8 passed, 0 failed`,
-   `Ran 6 tests` and `Ran 7 tests` (each followed by `OK`), an area table, and at the end
+3. ✅ You should see nine numbered steps with `16 passed, 0 failed`, `8 passed, 0 failed`,
+   `Ran 6 tests`, `Ran 7 tests` and `Ran 11 tests` (each followed by `OK`), an area table, and at the end
    **ALL CHECKS PASSED**. Press any key to close.
 
 If something says `FAIL`, stop here and look at the Troubleshooting table at the bottom.
@@ -72,6 +72,24 @@ For a slower AI check, use the [Stage 6C procedure](docs/phase2/tile-edges.md#st
 The classifier accepts `--set "tiling.spacing=even"` for one run. The default
 is `legacy`. The two sample images have identical windows under both modes,
 so also check geometry on the city and village dimensions.
+
+### C5. Optional full-image inference (PowerShell)
+
+The first two commands use no weights. The last runs real AI and can take several minutes.
+
+```powershell
+$py = '.\venv\Scripts\python.exe'
+& $py tests/test_full_image_inference.py
+& $py tile_edge_experiments.py sample --variants legacy legacy-full even even-full --plan
+.\classify.bat samples\sample.jpg.jpeg --method ai --prompt "road, waterbody, forest, building" --set "ai.full_image.enabled=true" --out outputs\test_full
+```
+
+Expect 11 tests to pass. Check for four tiles, 20 tiled detector calls and five extra
+calls in a completed `FULL_IMAGE` event. Check that the raster is 1024 × 768 and that
+the water colour rule logs once. Repeat with `samples\satellite.png` to see
+`single_tile` and zero extra calls. An invalid `--set "ai.full_image.max_dimension=0"`
+should fail before model loading. The [Stage 6D guide](docs/phase2/tile-edges.md#stage-6d)
+includes matched benchmark commands and sample measurements.
 
 ---
 

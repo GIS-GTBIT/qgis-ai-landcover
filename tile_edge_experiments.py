@@ -1,4 +1,4 @@
-"""Stages 6B and 6C. Run one-factor AI comparisons in separate output directories."""
+"""Stages 6B through 6D. Run matched AI comparisons in separate output directories."""
 import argparse
 import csv
 import json
@@ -12,6 +12,7 @@ from pathlib import Path
 
 import rasterio
 
+from landcover.ai_segment import full_image_plan
 from landcover.settings import PROJECT_DIR, apply_overrides, build_classes, load_config, model_dir, parse_prompt
 from landcover.tiling import make_tiles
 from tile_edge_baseline import CASES, OUTPUTS, digest, hardware, inspect_outputs, longest_change
@@ -29,6 +30,7 @@ VARIANTS = {
 # Keep the default 6B suite unchanged. Select the spacing pair explicitly.
 STAGE_6B = tuple(VARIANTS)
 VARIANTS.update(legacy="tiling.spacing=legacy", even="tiling.spacing=even")
+HYBRID = {"legacy-full": "legacy", "even-full": "even"}
 
 
 def axis_geometry(origins, size):
@@ -61,14 +63,18 @@ def geometry(tiles, width, height):
 
 def plan(case, variant, width, height):
     cfg = load_config()
-    override = VARIANTS[variant]
-    if override:
-        apply_overrides(cfg, [override])
+    spacing = HYBRID.get(variant, variant)
+    override = VARIANTS[spacing]
+    overrides = [override] if override else []
+    if spacing in ("legacy", "even"):
+        overrides.append("ai.full_image.enabled=" + str(variant in HYBRID).lower())
+    apply_overrides(cfg, overrides)
     names = parse_prompt(CASES[case][3] if case in CASES else cfg["default_prompt"])
     if variant != "default" and "building" not in names:
         names.append("building")
     tiles = make_tiles(height, width, **cfg["tiling"])
-    return dict(case=case, variant=variant, override=override, config=cfg,
+    return dict(case=case, variant=variant, override=override, overrides=overrides, config=cfg,
+                full_image=full_image_plan(cfg["ai"], width, height, len(tiles)),
                 prompt=", ".join(names), classes=[vars(c) for c in build_classes(names, cfg)],
                 width=width, height=height, tiles=[vars(t) for t in tiles], tile_count=len(tiles),
                 geometry=geometry(tiles, width, height))
@@ -97,13 +103,37 @@ def cached_revisions(cfg):
                                        "models--facebook--" + cfg["ai"]["sam_model"]}}
 
 
+def verify_inference(record, text):
+    def rows(tag):
+        return [json.loads(line[len(tag)+1:]) for line in text.splitlines() if line.startswith(tag+" ")]
+
+    phrases = [(c["id"], p) for c in record["classes"] for p in c["ai_prompts"]]
+    tiles = [(i, t, k, p) for i, t in enumerate(record["tiles"], 1) for k, p in phrases]
+    if [(r["tile"], r["window"], r["class_id"], r["phrase"]) for r in rows("BOXES")] != tiles:
+        raise ValueError("Observed AI windows or phrases differ from plan")
+    plan = record["full_image"]
+    size = plan["inference"]
+    full = [(size, k, p) for k, p in phrases] if size else []
+    if [(r["size"], r["class_id"], r["phrase"]) for r in rows("FULL_BOXES")] != full:
+        raise ValueError("Full-image windows or phrases differ from plan")
+    events = rows("FULL_IMAGE")
+    tiled, = rows("TILED")
+    coverage, = rows("AI_COVERAGE")
+    if (len(events) != (2 if size else 1)
+            or events[0] != dict(plan, status="planned" if size else "skipped")
+            or (size and (events[1]["status"] != "completed" or events[1]["calls"] != len(full)))
+            or tiled["calls"] != len(tiles) or coverage["calls"] != len(tiles)+len(full)):
+        raise ValueError("Inference pass status or call count differs from plan")
+    record.update(tiled=tiled, full_events=events, fusion=rows("FUSION"), coverage=coverage)
+
+
 def run(folder, image, record):
     folder.mkdir(parents=True)
     stem = image.name.split(".")[0]
     cmd = [sys.executable, "classify.py", str(image), "--method", "ai",
            "--prompt", record["prompt"], "--out", str(folder)]
-    if record["override"]:
-        cmd.extend(["--set", record["override"]])
+    for override in record["overrides"]:
+        cmd.extend(["--set", override])
     record.update(command=cmd, status="started", output_dir=str(folder))
     manifest = folder / "run.json"
     manifest.write_text(json.dumps(record, indent=2), encoding="utf-8")
@@ -121,12 +151,7 @@ def run(folder, image, record):
         record["cached_revisions"] = cached_revisions(record["config"])
         if f"Image split into {record['tile_count']} tile(s)" not in text:
             raise ValueError("Tile count differs from plan")
-        actual = [json.loads(line[6:]) for line in text.splitlines() if line.startswith("BOXES ")]
-        observed = [(row["tile"], row["window"], row["class_id"], row["phrase"]) for row in actual]
-        expected = [(i, tile, c["id"], phrase) for i, tile in enumerate(record["tiles"], 1)
-                    for c in record["classes"] for phrase in c["ai_prompts"]]
-        if observed != expected:
-            raise ValueError("Observed AI windows or phrases differ from plan")
+        verify_inference(record, text)
         if not (folder / f"{stem}_preview.png").is_file():
             raise ValueError("Missing preview")
         results = inspect_outputs(folder, stem, record["width"], record["height"], record["prompt"])
@@ -144,6 +169,10 @@ def run(folder, image, record):
 def summary(r):
     results = r["results"]
     row = dict(case=r["case"], variant=r["variant"], seconds=r["seconds"], tiles=r["tile_count"])
+    if "coverage" in r:
+        row.update(width=r["width"], height=r["height"], calls=r["coverage"]["calls"],
+                   ai_mask_px=r["coverage"]["pixels"], full_status=r["full_events"][-1]["status"],
+                   full_reason=r["full_image"]["reason"], full_size=r["full_image"]["inference"])
     if "geometry" in r:
         g = r["geometry"]
         row["spacing"] = r["config"]["tiling"].get("spacing", "legacy")
@@ -173,7 +202,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("case", choices=[*SAMPLES, *CASES])
     parser.add_argument("--original", type=Path)
-    parser.add_argument("--variants", nargs="+", choices=VARIANTS, default=STAGE_6B)
+    parser.add_argument("--variants", nargs="+", choices=[*VARIANTS, *HYBRID], default=STAGE_6B)
     parser.add_argument("--plan", action="store_true")
     parser.add_argument("--geometry", action="store_true",
                         help="Compare legacy and even windows only. Originals need no image files.")

@@ -498,3 +498,145 @@ check new and old boundary locations against the photos, and review lost
 objects and merged buildings. Keep legacy as the default. The comparison
 tools and regression suite are ready for Stage 6D work. Full-image inference
 and edge reconciliation remain outside this stage.
+
+## Stage 6D
+
+### Optional whole-image context
+
+The default is still legacy spacing, 640 px tiles, 128 px overlap, maximum box
+fraction 0.8 and tiled inference alone. Older configuration files can omit
+the new section. The following settings belong under the existing `ai` key.
+
+```yaml
+ai:
+  full_image:
+    enabled: false
+    max_dimension: 1024
+```
+
+Use a boolean and a positive integer. Both are checked before model loading.
+1024 px is an initial memory-conscious trial. Its accuracy and memory cost
+on larger scenes need measurement. Classic ignores this option.
+
+1. Run the usual tiles. Keep the maximum confidence per class at each pixel.
+   Save which pixels have any positive AI score across all classes.
+2. Skip the extra pass if disabled or if the image fits in one tile. Otherwise
+   use the same loaded LangSAM, class IDs, phrases, thresholds and box filter.
+   Scale the longest side down to the limit if needed, rounding the other
+   side to the nearest pixel (minimum one). Use area averaging for RGB and
+   colour-check coverage so that a partially matching pixel contributes
+   proportionally. Apply the usual colour test to each detection.
+3. Project each phrase's score map to the source grid by nearest neighbour.
+   This copies existing scores, including zeros, without a positive halo.
+   For each four-connected region of positive scores, require tiled evidence
+   for that class on at least 10% of its pixels. This experimental support
+   rule rejects isolated guesses and limits growth from tiny overlaps.
+   It uses the original tiled evidence, even when a class has several phrases.
+4. Only fill pixels empty in **every** tiled class. Take the maximum within
+   a class and leave competition between classes to the usual score merge.
+   No scores are added together. Apply the extra water colour rule once,
+   then use unchanged cleanup, class merging and export on the source grid.
+   The protection applies to raw tiled scores. Cleanup can still change
+   final labels, and a connected full mask can still bridge distinct objects.
+
+This approach can miss features absent from all tiles. A weak tiled detection
+can also block a better full-image prediction. Downsampling may lose narrow
+features. No neighbouring-tile reconciliation is included.
+
+The extra cost is one detector call per phrase, plus SAM work on accepted
+boxes. Progress counts both passes. The input limit bounds the scene sent
+to LangSAM. Internally the models may rescale it again. The original RGB,
+class scores and colour checks remain in memory. Fusion processes one phrase
+at a time but still needs original-size temporary arrays, including a boolean
+occupancy map, float32 projected scores and integer component labels.
+Peak memory depends on scene size and detections. It was not profiled.
+
+### Reproduce in PowerShell
+
+```powershell
+$py = '.\venv\Scripts\python.exe'
+.\classify.bat samples\sample.jpg.jpeg --method ai --set "ai.full_image.enabled=true" --out outputs\hybrid
+$modes = 'legacy','legacy-full','even','even-full'
+& $py tile_edge_experiments.py sample --variants $modes --plan
+& $py tile_edge_experiments.py sample --variants $modes
+& $py tile_edge_experiments.py satellite --variants $modes
+# Once both originals are available
+& $py tile_edge_experiments.py city --original "$HOME\Downloads\gisImage.jfif" --variants $modes
+& $py tile_edge_experiments.py village --original "$HOME\Downloads\plot_3782_plot_images_1.jfif" --variants $modes
+```
+
+Compare each spacing with its own `-full` variant to isolate context.
+Compare the two tiled variants or the two full variants to isolate spacing.
+Omitting `--variants` still selects the Stage 6B suite. As in Stage 6C,
+each matched run includes building. The manifest includes effective settings,
+input and source hashes, the command, model revisions and output measurements.
+The runner checks ordered tile windows and separate full-image dimensions,
+class IDs, phrases, status and detector counts. Missing or extra calls fail verification.
+
+`FULL_IMAGE` reports the original and inference sizes in width × height order,
+the skip reason (`disabled` or `single_tile`) or a plan followed by completion.
+An exception in the extra pass logs failure and aborts classification.
+`TILED` and the completion event report pass seconds excluding model load.
+`FULL_MASK` records accepted mask counts and peak scores. `FUSION` reports
+per-class additions before class competition, so these counts can overlap.
+With `LANDCOVER_BOX_LOG=1` the runner also gets `BOXES` for tiles and
+`FULL_BOXES` in full-pass inference coordinates. `AI_COVERAGE` counts the
+union of AI masks after fusion, before colour additions and cleanup.
+
+### Provisional sample results · 2 January 2027
+
+The nine-step self-check passed with 16 language, 8 post-processing, 6 experiment,
+7 tiling and 11 new offline hybrid checks plus the Classic export. Synthetic tests
+cover reduced landscape and portrait masks, a georeferenced raster round trip,
+invalid settings, failure reporting, water and mismatched diagnostics.
+
+Eight cached CPU runs passed on HEAD `f7cacfa26b6253094be2129db394849c64c6c142`
+with working Stage 6D changes. Local series under `outputs/phase2/experiments/`
+are `20270102T075934371358Z/sample` and `20270102T082719412226Z/satellite`.
+Within each scene the input, source hashes, model revisions, hardware, classes
+and tile windows matched across runs. Both tiled-only GeoTIFFs per scene
+matched their Stage 6C SHA-256 hashes. Each time includes startup and exports.
+AI coverage, candidate boundary runs H/V and largest building are in pixels.
+
+| Scene | Mode | Seconds | Calls | AI coverage | H/V | Largest building |
+|---|---|---:|---:|---:|---|---:|
+| sample 1024 × 768 | legacy | 360.692 | 20 | 357910 | 2/24 | 19719 |
+| sample | legacy-full | 571.799 | 25 | 372501 | 6/24 | 20067 |
+| sample | even | 341.528 | 20 | 357910 | 2/24 | 19719 |
+| sample | even-full | 385.000 | 25 | 372501 | 6/24 | 20067 |
+| satellite 515 × 313 | legacy | 127.455 | 5 | 44969 | — | 0 |
+| satellite | legacy-full | 215.023 | 5 | 44969 | — | 0 |
+| satellite | even | 198.940 | 5 | 44969 | — | 0 |
+| satellite | even-full | 202.942 | 5 | 44969 | — | 0 |
+
+Final class areas in pixels were identical across spacing modes.
+
+| Scene and effective pass | Road | Waterbody | Forest | Building | Unclassified |
+|---|---:|---:|---:|---:|---:|
+| sample tiled | 88173 | 653 | 231822 | 35745 | 430039 |
+| sample hybrid | 89929 | 653 | 244352 | 36293 | 415205 |
+| satellite all four | 18601 | 16399 | 9713 | 0 | 116482 |
+
+The four-tile sample used full resolution. The extra pass alone took 86.94 s
+with legacy and 88.18 s with even spacing. Total runtimes varied considerably,
+including on the single-tile control where both enabled runs logged `single_tile`
+and all four rasters matched. One run per setting cannot establish a speed ranking.
+
+Fusion added 14,591 unique AI pixels. After cleanup, 14,834 unclassified pixels
+gained labels and two road pixels changed to forest at zero-based (765,546) and
+(765,547). No labelled pixels became unclassified. The horizontal candidate
+grew to six pixels at row 640 and the largest building grew by 348 pixels.
+These measurements give no evidence of fewer seams or better accuracy.
+Neither scene tests moving internal origins or real-model downsampling.
+Keep hybrid inference off by default.
+
+### Pending validation
+
+- [ ] Obtain and verify the untouched city and village JFIFs.
+- [ ] Stage 6A — capture fresh original baselines and preserve maps, hashes and logs.
+- [ ] Stage 6B — run the configuration experiments on both originals.
+- [ ] Stage 6C — compare legacy and even spacing on both originals.
+- [ ] Stage 6D — run all four variants on both originals. Inspect old and new
+      boundaries, missing objects and joined roofs against the photos.
+- [ ] Collect Atharv's per-class accuracy measurements against reference labels.
+- [ ] Manually test both QGIS tools, progress, layer alignment and outputs (TESTING.md Part E).

@@ -2,6 +2,18 @@
 
 Newest first. Each entry says what changed, why, which files, and what is next.
 
+## 2027-01-02 - Phase 2, Feature 6, Stage 6D hybrid inference
+
+- Added optional whole-scene context in `config.yaml` and `landcover/ai_segment.py`.
+  It fills supported gaps while preserving tiled scores. Legacy tiling remains the default.
+- Extended `tile_edge_experiments.py` with matched hybrid runs, separate full-image diagnostics,
+  window verification and AI mask coverage. See [Stage 6D](docs/phase2/tile-edges.md#stage-6d)
+  for provisional sample results and limitations.
+- Added `tests/test_full_image_inference.py` to `self_check.bat`. All 48 checks and the Classic
+  export passed. Updated `TESTING.md` and `docs/STATUS.md`.
+- Next, validate against the original city and village images, measure accuracy and check
+  both QGIS tools. Neighbouring-tile reconciliation remains for Stage 6E.
+
 ## 2027-01-02 - Phase 2, Feature 6, Stage 6C tile spacing
 
 - Added opt-in `even` spacing to distribute overlap more uniformly. Kept `legacy` as the default

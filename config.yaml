@@ -23,6 +23,9 @@ default_prompt: "road, waterbody, forest"
 #                      Segment Anything draws the exact outline)
 # ---------------------------------------------------------------------
 ai:
+  full_image:
+    enabled: false       # Experimental extra context for multi-tile images
+    max_dimension: 1024  # Longest side in pixels, initial memory-conscious trial
   # Segment Anything model size. Smaller = faster + smaller download.
   #   sam2-hiera-tiny (~150 MB), sam2-hiera-small, sam2-hiera-base-plus, sam2-hiera-large (~900 MB)
   sam_model: "sam2-hiera-tiny"
