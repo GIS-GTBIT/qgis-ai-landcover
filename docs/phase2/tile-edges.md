@@ -630,13 +630,162 @@ These measurements give no evidence of fewer seams or better accuracy.
 Neither scene tests moving internal origins or real-model downsampling.
 Keep hybrid inference off by default.
 
-### Pending validation
+## Stage 6E
 
-- [ ] Obtain and verify the untouched city and village JFIFs.
+### Confidence reconciliation
+
+The feature is off by default. Under the existing `ai` key use
+
+```yaml
+ai:
+  edge_reconciliation:
+    enabled: false
+```
+
+The only setting is a boolean. Missing settings preserve Stage 6D. Unknown
+keys and malformed values fail before loading LangSAM. A one-run override
+works with either spacing and with or without the Stage 6D full-image pass.
+
+```powershell
+.\classify.bat samples\sample.jpg.jpeg --method ai --set "ai.edge_reconciliation.enabled=true" --out outputs\test_edges
+```
+
+1. Derive strips from actual tile origins and ends. Keep up to eight pixels
+   inward from an internal side only where another window extends past that
+   side and covers the pixel. Exclude the outermost image rows and columns.
+   Even a requested overlap of zero can leave a shared strip when the last
+   tile shifts to fit. A single tile or a grid without shared margins skips
+   adjustment.
+2. For each class and pixel, take the maximum across accepted phrases within
+   each tile. Write the usual maximum to the class map. Keep the second
+   highest tile score on the strips, including ties. Two phrases from the
+   same tile cannot confirm each other.
+3. Run optional Stage 6D gap filling as before. A positive projected detection
+   for the same class also protects a lone tiled prediction from a discount.
+   A full-image observation cannot supply a second tile vote.
+4. Adjust strip scores, then run the existing water colour addition once,
+   cleanup, class competition, polygon generation and raster and CSV exports.
+   The input grid, coordinates and detector calls stay unchanged.
+
+For class c at pixel p let m and q be the two highest tiled scores, using
+zero for missing observations. Let d be the smallest distance in pixels
+from a positive tile observation to its eligible side, zero at that side.
+Set w = max(0, 1 − d/8), or zero when no positive view has an eligible side.
+The update for a positive tiled prediction is
+
+| Evidence | Updated score |
+|---|---|
+| q > 0 | m + 0.1 w q (1 − m) |
+| q = 0, matching full-image prediction | m |
+| q = 0, no full support | m − 0.1 w m (1 − m) |
+
+Because 0 ≤ q ≤ m ≤ 1 and m(1 − m) ≤ 0.25, the change is at most
+0.025 in either direction. Scores are clipped to [0, 1]. The eight-pixel
+width and 0.1 coefficient are experimental choices. They keep effects local
+and limit how far confidence can move. Shared mask pixels reinforce a class
+without drawing a connection across gaps. If different tiles favour different
+classes, each class follows the same rule independently. A prediction from a
+tile interior can win a close contest with an unsupported edge prediction.
+Strong disagreement can remain unresolved.
+
+Reconciliation preserves the positive support of each class. It cannot fill
+an empty gap or remove a seam where no alternative class competes. Cleanup
+and final class competition can still alter labels or remove small objects.
+Agreement can reinforce a shared error, especially for nearly identical views.
+
+### Controlled sample runs
+
+```powershell
+$py = '.\venv\Scripts\python.exe'
+$modes = 'legacy','even','even-full','even-edge','even-full-edge'
+& $py tile_edge_experiments.py sample --variants $modes --plan
+& $py tile_edge_experiments.py sample --variants $modes
+& $py tile_edge_experiments.py satellite --variants $modes
+```
+
+Compare legacy with even for spacing, even with even-edge for reconciliation
+alone, and even-full with even-full-edge for reconciliation with context.
+Compare even-edge with even-full-edge for the effect of adding context.
+The Stage 6B default suite and earlier named variants remain available.
+
+The runner verifies the expected `EDGES` status alongside tile and full-image
+diagnostics. In `run.json` and `comparison.csv`, strip and conflict counts
+are unique pixels. Conflict means that at least two nonempty tile winners
+differ. Agreement counts class-pixel pairs with two positive tile scores.
+It can coexist with a conflict. Increased and reduced counts use class-pixel
+pairs too. Regions count four-connected areas of changed confidence separately
+per class. The manifest records per-class net and largest absolute changes.
+Skipped runs have no reconciliation measurements.
+
+No extra detector calls are made. For S shared strip pixels and C classes,
+the persistent strip arrays use approximately (13 + 5C)S bytes on a 64-bit
+installation, plus axis tables, temporary indexing arrays and tile scratch
+space. No stack of full-resolution tile scores is retained. Counting regions
+temporarily uses an image-sized byte mask and integer labels for one class
+at a time. Peak RAM was not measured. The `EDGES` timer covers final adjustments
+and counting. Tile observation and full-image support are timed in those passes.
+
+### Stage 6E provisional measurements · 2 January 2027
+
+The ten-step self-check passed with 16 language, 8 post-processing, 6 experiment,
+7 tiling, 11 full-image and 16 reconciliation tests plus a Classic export.
+A separate dense reference check across 160 randomized synthetic grids exposed
+an early error where a nearly coincident tile could count on the wrong side.
+The corrected implementation passed all 160 comparisons and a dedicated
+regression test. The runner stopped the initial series on a source change.
+Only fresh runs with the corrected code are included below.
+
+Local CPU runs used cached weights on HEAD `1dcda2f` plus the Stage 6E changes.
+The four-tile series is in `outputs/phase2/experiments/20270102T091341831203Z/sample`.
+The image is 1024 × 768. H/V are longest candidate changes at tile boundaries.
+The largest building and final class areas are in pixels.
+
+| Mode | Seconds | Calls | H/V | Largest building | Road | Waterbody | Forest | Building | Unclassified |
+|---|---:|---:|---|---:|---:|---:|---:|---:|---:|
+| legacy | 291.242 | 20 | 2/24 | 19719 | 88173 | 653 | 231822 | 35745 | 430039 |
+| even | 294.864 | 20 | 2/24 | 19719 | 88173 | 653 | 231822 | 35745 | 430039 |
+| even-full | 524.150 | 25 | 6/24 | 20067 | 89929 | 653 | 244352 | 36293 | 415205 |
+| even-edge | 466.386 | 20 | 2/24 | 19719 | 88181 | 653 | 231814 | 35745 | 430039 |
+| even-full-edge | 528.457 | 25 | 6/24 | 20067 | 89937 | 653 | 244344 | 36293 | 415205 |
+
+Both enabled runs examined 28,352 strip pixels. Tile winners conflicted on
+130 pixels. There were 11,138 same-class agreements, with 10,520 increases.
+Without full-image context 721 scores decreased across the strips, with 55
+changed regions overall. With context 424 decreased and 63 regions changed.
+Full-image support protected 297 scores. The maximum absolute change was
+0.024452 in both runs. Final adjustment and counting took about 0.014 s each.
+Total runtimes include model loading and exports. They varied substantially
+and single runs cannot isolate total reconciliation overhead.
+
+AI coverage stayed at 357,910 pixels without context and 372,501 with context.
+In each matched comparison eight final pixels changed from forest to road.
+No candidate seam shortened and the largest building did not change.
+Neither sample exercises a spacing change. No accuracy gain can be inferred.
+
+The 515 × 313 single-tile control is in
+`outputs/phase2/experiments/20270102T094851128219Z/satellite`.
+In table order, elapsed seconds were 204.704, 200.770, 211.874, 202.871 and
+175.687. All five runs made five detector calls. Both optional passes logged
+`single_tile` when requested. All five GeoTIFF hashes matched. The AI masks
+covered 44,969 pixels. Final counts were 18,601 road, 16,399 waterbody,
+9,713 forest, zero building and 116,482 unclassified. There were no internal
+boundaries or building components.
+
+All ten records passed verification. Per scene, source and image hashes,
+classes, model revisions and windows matched across the five runs. Each
+edge comparison changed only the reconciliation switch. All six controls
+with reconciliation disabled matched the corresponding Stage 6D GeoTIFFs
+byte for byte. Keep reconciliation off pending Stage 6G validation.
+
+### Stage 6G postponed validation
+
+- [ ] At Stage 6G, obtain and verify the untouched city and village JFIFs.
 - [ ] Stage 6A — capture fresh original baselines and preserve maps, hashes and logs.
 - [ ] Stage 6B — run the configuration experiments on both originals.
 - [ ] Stage 6C — compare legacy and even spacing on both originals.
 - [ ] Stage 6D — run all four variants on both originals. Inspect old and new
       boundaries, missing objects and joined roofs against the photos.
+- [ ] Stage 6E — compare all five modes on both originals. Inspect changes at
+      internal sides, the outer perimeter, isolated roofs, roads and real boundaries.
 - [ ] Collect Atharv's per-class accuracy measurements against reference labels.
 - [ ] Manually test both QGIS tools, progress, layer alignment and outputs (TESTING.md Part E).

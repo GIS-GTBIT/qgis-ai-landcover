@@ -1,4 +1,4 @@
-"""Stages 6B through 6D. Run matched AI comparisons in separate output directories."""
+"""Stages 6B through 6E. Run matched AI comparisons in separate output directories."""
 import argparse
 import csv
 import json
@@ -31,6 +31,7 @@ VARIANTS = {
 STAGE_6B = tuple(VARIANTS)
 VARIANTS.update(legacy="tiling.spacing=legacy", even="tiling.spacing=even")
 HYBRID = {"legacy-full": "legacy", "even-full": "even"}
+EDGES = {"even-edge": "even", "even-full-edge": "even-full"}
 
 
 def axis_geometry(origins, size):
@@ -63,11 +64,13 @@ def geometry(tiles, width, height):
 
 def plan(case, variant, width, height):
     cfg = load_config()
-    spacing = HYBRID.get(variant, variant)
+    mode = EDGES.get(variant, variant)
+    spacing = HYBRID.get(mode, mode)
     override = VARIANTS[spacing]
     overrides = [override] if override else []
     if spacing in ("legacy", "even"):
-        overrides.append("ai.full_image.enabled=" + str(variant in HYBRID).lower())
+        overrides.append("ai.full_image.enabled=" + str(mode in HYBRID).lower())
+        overrides.append("ai.edge_reconciliation.enabled=" + str(variant in EDGES).lower())
     apply_overrides(cfg, overrides)
     names = parse_prompt(CASES[case][3] if case in CASES else cfg["default_prompt"])
     if variant != "default" and "building" not in names:
@@ -124,7 +127,18 @@ def verify_inference(record, text):
             or (size and (events[1]["status"] != "completed" or events[1]["calls"] != len(full)))
             or tiled["calls"] != len(tiles) or coverage["calls"] != len(tiles)+len(full)):
         raise ValueError("Inference pass status or call count differs from plan")
-    record.update(tiled=tiled, full_events=events, fusion=rows("FUSION"), coverage=coverage)
+    edges, = rows("EDGES")
+    enabled = record["config"]["ai"].get("edge_reconciliation", {}).get("enabled", False)
+    reason = None
+    if not enabled:
+        reason = "disabled"
+    elif len(record["tiles"]) == 1:
+        reason = "single_tile"
+    elif not record["geometry"]["repeated_pixels"] or min(record["width"], record["height"]) <= 2:
+        reason = "no_shared_margin"
+    if edges["status"] != ("skipped" if reason else "completed") or edges.get("reason") != reason:
+        raise ValueError("Edge reconciliation differs from plan")
+    record.update(tiled=tiled, full_events=events, fusion=rows("FUSION"), coverage=coverage, edges=edges)
 
 
 def run(folder, image, record):
@@ -170,6 +184,10 @@ def summary(r):
     results = r["results"]
     row = dict(case=r["case"], variant=r["variant"], seconds=r["seconds"], tiles=r["tile_count"])
     if "coverage" in r:
+        stats = r["edges"]
+        row.update(edge_status=stats["status"], edge_reason=stats.get("reason"))
+        for key in ("strip_pixels", "conflict_pixels", "agreement", "increased", "reduced", "regions"):
+            row[key] = stats.get(key)
         row.update(width=r["width"], height=r["height"], calls=r["coverage"]["calls"],
                    ai_mask_px=r["coverage"]["pixels"], full_status=r["full_events"][-1]["status"],
                    full_reason=r["full_image"]["reason"], full_size=r["full_image"]["inference"])
@@ -202,7 +220,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("case", choices=[*SAMPLES, *CASES])
     parser.add_argument("--original", type=Path)
-    parser.add_argument("--variants", nargs="+", choices=[*VARIANTS, *HYBRID], default=STAGE_6B)
+    parser.add_argument("--variants", nargs="+", choices=[*VARIANTS, *HYBRID, *EDGES], default=STAGE_6B)
     parser.add_argument("--plan", action="store_true")
     parser.add_argument("--geometry", action="store_true",
                         help="Compare legacy and even windows only. Originals need no image files.")

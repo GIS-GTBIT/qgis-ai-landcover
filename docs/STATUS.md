@@ -20,13 +20,13 @@ in a satellite or drone image, and measure it, inside QGIS.
 
 ## In progress
 
-- Phase 2, Feature 6, branch `feature-tile-edges`. [Stage 6D](phase2/tile-edges.md#stage-6d)
-  adds an experimental full-image pass for gaps in tiled predictions. It is off by default.
-  Legacy spacing remains active. The nine-step self-check passed with 48 automated checks
-  and a Classic export. Neither sample changes grid between spacing modes.
-  Eight AI runs verified. The single-tile control stayed identical. On the larger sample
-  the longest horizontal boundary change grew from 2 to 6 pixels with hybrid enabled.
-  No seam or accuracy improvement has been established.
+- Phase 2, Feature 6, branch `feature-tile-edges`. [Stage 6E](phase2/tile-edges.md#stage-6e)
+  adjusts confidence where predictions overlap near tile edges. Reconciliation and
+  full-image inference remain off by default. Legacy spacing remains active.
+  All 64 checks and the Classic export passed. On the four-tile sample, reconciliation
+  changed eight forest pixels to road with and without full-image context. The longest
+  candidate seams and largest building stayed unchanged in each comparison.
+  Neither sample changes grid between spacing modes. Accuracy is still unknown.
 - Still to check by hand: both tools inside the real QGIS window (`TESTING.md`, Part E).
   They were only tested with QGIS's own Python, without the window.
 
@@ -52,6 +52,6 @@ Good to know:
 
 ## Next steps
 
-1. Obtain both missing JFIFs and follow the [pending validation checklist](phase2/tile-edges.md#pending-validation).
-2. Review seams and merged buildings against the originals and collect Atharv's per-class measurements.
-3. Keep neighbouring-tile reconciliation separate for Stage 6E.
+1. Review the Stage 6E sample evidence before Stage 6F. Keep experimental settings optional.
+2. At Stage 6G, follow the [postponed validation checklist](phase2/tile-edges.md#stage-6g-postponed-validation)
+   for both original images, Atharv's per-class measurements and manual QGIS checks.

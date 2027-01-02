@@ -5,7 +5,8 @@ For every tile of the image and every class in the prompt:
      each box with a confidence score.
   2. SAM 2 draws the exact outline (mask) inside each box.
   3. Each pixel of a mask gets the box's confidence score.
-Tiles are merged back (higher score wins where tiles overlap).
+Tiles merge by maximum. Optional full-image gap filling and confidence
+reconciliation run before the extra colour rule.
 """
 from __future__ import annotations
 
@@ -17,6 +18,7 @@ from pathlib import Path
 
 import numpy as np
 
+from . import edge_reconciliation
 from .settings import ClassInfo
 from .tiling import make_tiles, paste_max
 
@@ -148,7 +150,7 @@ def _fuse(target, candidate, occupied):
     np.maximum(target, candidate, out=target, where=supported[labels] & ~occupied)
 
 
-def _full_pass(model, rgb, classes, checks, max_frac, plan, scores, log, advance):
+def _full_pass(model, rgb, classes, checks, max_frac, plan, scores, log, advance, edges=None):
     import cv2
     size = tuple(plan["inference"])
     original = tuple(plan["original"])
@@ -171,6 +173,8 @@ def _full_pass(model, rgb, classes, checks, max_frac, plan, scores, log, advance
                                                     boxes=boxes)))
             if size != original:
                 s = cv2.resize(s, original, interpolation=cv2.INTER_NEAREST_EXACT)
+            if edges is not None:
+                edges.support(cls.id, s)
             _fuse(target, s, occupied)
             log("FULL_MASK " + json.dumps(dict(class_id=cls.id, phrase=phrase, masks=n,
                                                oversize=giant, colour_rejected=rej,
@@ -188,6 +192,10 @@ def classify_ai(rgb: np.ndarray, classes: list[ClassInfo], cfg: dict, tile_cfg: 
     H, W = rgb.shape[:2]
     tiles = make_tiles(H, W, **tile_cfg)
     plan = full_image_plan(ai, W, H, len(tiles))
+    reconcile = edge_reconciliation.enabled(ai)
+    edges = edge_reconciliation.EdgeEvidence(tiles, (H, W), classes) if reconcile else None
+    if edges is not None and not edges.index.size:
+        edges = None
     active = plan["reason"] is None
     log("FULL_IMAGE " + json.dumps(dict(plan, status="planned" if active else "skipped")))
     model = load_model(ai.get("sam_model", "sam2-hiera-tiny"), log=log)
@@ -213,22 +221,34 @@ def classify_ai(rgb: np.ndarray, classes: list[ClassInfo], cfg: dict, tile_cfg: 
     start = time.perf_counter()
     for ti, tile in enumerate(tiles, 1):
         tile_rgb = np.ascontiguousarray(rgb[tile.slices])
+        if edges is not None:
+            edges.start_tile(tile)
         for cls in classes:
-          for phrase in cls.ai_prompts:     # each phrase is searched separately, results merged
-            t = time.time()
-            chk = checks[cls.id][tile.slices] if cls.id in checks else None
-            boxes = [] if os.environ.get("LANDCOVER_BOX_LOG") == "1" else None
-            s, n, giant, rej = _segment_tile(model, tile_rgb, cls, phrase, max_frac, chk, boxes)
-            if boxes is not None:
-                log("BOXES " + json.dumps(dict(tile=ti, window=vars(tile), class_id=cls.id,
-                                               phrase=phrase, boxes=boxes)))
-            paste_max(scores[cls.id], tile, s)
-            found[cls.id] += n
-            log(f"  tile {ti}/{len(tiles)}  {cls.name:<12} '{phrase}'  "
-                f"objects={n:<3}" + (f" (ignored {giant} whole-tile box)" if giant else "")
-                + (f" (rejected {rej} by colour check)" if rej else "")
-                + f"  {time.time() - t:.0f}s")
-            advance()
+            if edges is not None:
+                current = np.zeros(tile_rgb.shape[:2], np.float32)
+            for phrase in cls.ai_prompts:     # each phrase is searched separately, results merged
+                t = time.time()
+                chk = checks[cls.id][tile.slices] if cls.id in checks else None
+                boxes = [] if os.environ.get("LANDCOVER_BOX_LOG") == "1" else None
+                s, n, giant, rej = _segment_tile(model, tile_rgb, cls, phrase, max_frac, chk, boxes)
+                if boxes is not None:
+                    log("BOXES " + json.dumps(dict(tile=ti, window=vars(tile), class_id=cls.id,
+                                                   phrase=phrase, boxes=boxes)))
+                if edges is None:
+                    paste_max(scores[cls.id], tile, s)
+                else:
+                    np.maximum(current, s, out=current)
+                found[cls.id] += n
+                log(f"  tile {ti}/{len(tiles)}  {cls.name:<12} '{phrase}'  "
+                    f"objects={n:<3}" + (f" (ignored {giant} whole-tile box)" if giant else "")
+                    + (f" (rejected {rej} by colour check)" if rej else "")
+                    + f"  {time.time() - t:.0f}s")
+                advance()
+            if edges is not None:
+                edges.observe(cls.id, scores[cls.id][tile.slices], current)
+                paste_max(scores[cls.id], tile, current)
+        if edges is not None:
+            edges.finish_tile()
     for cls in classes:
         px = int((scores[cls.id] > 0).sum())
         log(f"  [ai] {cls.name:<12} {found[cls.id]} object(s), {px:,} pixels before clean-up")
@@ -238,13 +258,22 @@ def classify_ai(rgb: np.ndarray, classes: list[ClassInfo], cfg: dict, tile_cfg: 
     if active:
         start = time.perf_counter()
         try:
-            tiled_pixels = _full_pass(model, rgb, classes, checks, max_frac, plan, scores, log, advance)
+            tiled_pixels = _full_pass(model, rgb, classes, checks, max_frac, plan, scores, log, advance, edges)
         except Exception as exc:
             log("FULL_IMAGE " + json.dumps(dict(status="failed", reason=repr(exc),
                                                completed_calls=done-tile_calls, seconds=time.perf_counter()-start)))
             raise
         log("FULL_IMAGE " + json.dumps(dict(status="completed", calls=done-tile_calls,
                                            tiled_pixels=tiled_pixels, seconds=time.perf_counter()-start)))
+
+    if edges is not None:
+        start = time.perf_counter()
+        stats = edges.apply(scores)
+        log("EDGES " + json.dumps(dict(status="completed", seconds=time.perf_counter()-start, **stats)))
+        del edges
+    else:
+        reason = "disabled" if not reconcile else "single_tile" if len(tiles) == 1 else "no_shared_margin"
+        log("EDGES " + json.dumps(dict(status="skipped", reason=reason)))
 
     if os.environ.get("LANDCOVER_BOX_LOG") == "1":
         covered = np.zeros((H, W), bool)

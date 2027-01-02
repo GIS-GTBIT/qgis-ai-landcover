@@ -23,6 +23,8 @@ default_prompt: "road, waterbody, forest"
 #                      Segment Anything draws the exact outline)
 # ---------------------------------------------------------------------
 ai:
+  edge_reconciliation:
+    enabled: false       # Experimental confidence adjustments in shared tile margins
   full_image:
     enabled: false       # Experimental extra context for multi-tile images
     max_dimension: 1024  # Longest side in pixels, initial memory-conscious trial

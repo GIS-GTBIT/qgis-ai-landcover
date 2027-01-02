@@ -9,8 +9,8 @@ Total time: about 30 minutes (most of it is waiting for the AI method).
 
 1. Open your project folder (`qgis-ai-landcover`) in File Explorer.
 2. Double-click **`self_check.bat`**.
-3. ✅ You should see nine numbered steps with `16 passed, 0 failed`, `8 passed, 0 failed`,
-   `Ran 6 tests`, `Ran 7 tests` and `Ran 11 tests` (each followed by `OK`), an area table, and at the end
+3. ✅ You should see ten numbered steps with `16 passed, 0 failed`, `8 passed, 0 failed`,
+   then 6, 7, 11 and 16 tests (each suite followed by `OK`), an area table, and at the end
    **ALL CHECKS PASSED**. Press any key to close.
 
 If something says `FAIL`, stop here and look at the Troubleshooting table at the bottom.
@@ -90,6 +90,27 @@ the water colour rule logs once. Repeat with `samples\satellite.png` to see
 `single_tile` and zero extra calls. An invalid `--set "ai.full_image.max_dimension=0"`
 should fail before model loading. The [Stage 6D guide](docs/phase2/tile-edges.md#stage-6d)
 includes matched benchmark commands and sample measurements.
+
+### C6. Optional edge reconciliation (PowerShell)
+
+```powershell
+$py = '.\venv\Scripts\python.exe'
+& $py tests/test_edge_reconciliation.py
+$modes = 'legacy','even','even-full','even-edge','even-full-edge'
+& $py tile_edge_experiments.py sample --variants $modes --plan
+```
+
+Expect 16 offline tests to pass. The plan should keep the same four windows
+and class IDs across the five sample configurations. For a real AI run use
+
+```powershell
+.\classify.bat samples\sample.jpg.jpeg --method ai --prompt "road, waterbody, forest, building" --set "tiling.spacing=even" --set "ai.edge_reconciliation.enabled=true" --out outputs\test_edges
+```
+
+Look for 20 tiled detector calls, an `EDGES` completion record and one water
+colour addition. With `samples\satellite.png` expect `single_tile` instead.
+Use the [Stage 6E procedure](docs/phase2/tile-edges.md#stage-6e) to compare results.
+The city and village runs are postponed to Stage 6G.
 
 ---
 

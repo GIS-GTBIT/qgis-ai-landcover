@@ -2,6 +2,18 @@
 
 Newest first. Each entry says what changed, why, which files, and what is next.
 
+## 2027-01-02 - Phase 2, Feature 6, Stage 6E edge reconciliation
+
+- Added optional confidence adjustments in `landcover/edge_reconciliation.py`.
+  Integrated them in `landcover/ai_segment.py` and `config.yaml` to limit the
+  influence of unsupported internal-edge predictions. Defaults are unchanged.
+- Added matched runs and agreement, conflict and adjustment diagnostics in
+  `tile_edge_experiments.py`. See [Stage 6E](docs/phase2/tile-edges.md#stage-6e)
+  for measurements. Candidate seam lengths did not improve on the four-tile sample.
+- Added `tests/test_edge_reconciliation.py` and updated `self_check.bat`, `TESTING.md`
+  and `docs/STATUS.md`. All 64 automated checks and the Classic export passed.
+- Next, review for Stage 6F. Original-image experiments remain postponed to Stage 6G.
+
 ## 2027-01-02 - Phase 2, Feature 6, Stage 6D hybrid inference
 
 - Added optional whole-scene context in `config.yaml` and `landcover/ai_segment.py`.
